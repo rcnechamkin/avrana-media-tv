@@ -2,5 +2,4 @@
 <resources>
     <!-- Spire Ink, AVRANA brand v1.0.0 (adaptive icon background per the brand package) -->
     <color name="ic_launcher_background">#121214</color>
-    <color name="ic_banner_background">#121214</color>
 </resources>

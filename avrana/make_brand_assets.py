@@ -52,19 +52,17 @@ def main(brand: Path, out: Path) -> None:
         round_icon.paste(layered, (0, 0), mask)
         resize(round_icon, (px, px)).save(d / "ic_launcher_round.webp", lossless=True)
 
-    # TV banner: the cream Media lockup centred on transparent (adaptive foreground) and on Spire Ink (legacy).
+    # TV banner: the cream Media lockup centred on Spire Ink, as a plain PNG. The Fire TV launcher does not
+    # render upstream's adaptive-icon banner for sideloaded apps and falls back to the square icon.
     w, h = BANNER_SIZE
     lw = round(w * BANNER_LOCKUP_WIDTH)
     lh = round(lockup.height * lw / lockup.width)
     scaled = resize(lockup, (lw, lh))
-    pos = ((w - lw) // 2, (h - lh) // 2)
-    banner_fg = Image.new("RGBA", BANNER_SIZE, (0, 0, 0, 0))
-    banner_fg.alpha_composite(scaled, pos)
-    banner = Image.new("RGBA", BANNER_SIZE, SPIRE_INK)
-    banner.alpha_composite(scaled, pos)
-    d = out / "mipmap-xhdpi"
-    banner_fg.save(d / "ic_banner_foreground.png", optimize=True)
-    banner.save(d / "ic_banner.png", optimize=True)
+    banner = Image.new("RGB", BANNER_SIZE, SPIRE_INK[:3])
+    banner.paste(scaled, ((w - lw) // 2, (h - lh) // 2), scaled)
+    d = out / "drawable-xhdpi"
+    d.mkdir(parents=True, exist_ok=True)
+    banner.save(d / "avrana_banner.png", optimize=True)
 
 
 if __name__ == "__main__":

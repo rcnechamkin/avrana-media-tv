@@ -5,4 +5,9 @@
     <!-- The self-updater is disabled in this flavor, so it never installs APKs -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
 
+    <!-- Plain PNG banner: the Fire TV launcher shows the square icon instead of an adaptive-icon banner -->
+    <application
+        android:banner="@drawable/avrana_banner"
+        tools:replace="android:banner" />
+
 </manifest>

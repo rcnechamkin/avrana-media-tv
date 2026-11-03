@@ -18,7 +18,8 @@ All branding is a product flavor with its own source set, so upstream files are 
 
 - `app/build.gradle.kts`: the `avrana` flavor (application ID, leanback, updater off, Discover on).
 - `app/src/avrana/`: manifest (drops `REQUEST_INSTALL_PACKAGES`), `strings_avrana.xml` (app name),
-  `colors_avrana.xml` (icon/banner background), launcher icons and TV banner.
+  `colors_avrana.xml` (icon background), launcher icons, and a plain PNG TV banner (`drawable-xhdpi/avrana_banner.png`,
+  swapped in by the manifest because the Fire TV launcher falls back to the square icon for adaptive-icon banners).
 - `app/src/main/.../WholphinApplication.kt`: the crash dialog uses `R.string.app_name` instead of the literal "Wholphin".
 - `avrana/`: the asset generator and the APK signing script; this file.
 
