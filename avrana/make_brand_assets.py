@@ -1,6 +1,6 @@
 """Regenerate the Avrana Media launcher icon and TV banner for the `avrana` flavor.
 
-Every image is resized from an approved file in the AVRANA brand package v1.0.0;
+Every image is resized from an approved file in the AVRANA brand package v1.1.0;
 nothing is drawn here. Usage (Pillow required):
 
     uv run --no-project --with pillow python avrana/make_brand_assets.py PATH/TO/AVRANA-Brand

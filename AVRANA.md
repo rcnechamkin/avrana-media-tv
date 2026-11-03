@@ -29,7 +29,7 @@ server-side home settings). The "Wholphin Default"/"Wholphin Compact" home-row p
 
 ## Brand assets
 
-Resized, not redrawn, from the AVRANA brand package v1.0.0 (the source of the assets in `rcnechamkin/avrana`):
+Resized, not redrawn, from the AVRANA brand package v1.1.0 (the source of the assets in `rcnechamkin/avrana`):
 `04-Digital-Assets/App-Icons/android/` (adaptive foreground, legacy icon, background `#121214`) and
 `02-Logo-Exports/Product-Lockups/RGB/png/avrana-media-lockup-horizontal_cream_1920w.png` (banner). Regenerate with:
 
