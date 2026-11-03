@@ -162,6 +162,14 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureUpdate, false)
             setFeatureFlag(featureDiscover, false)
         }
+        // Avrana Media TV: branding only (app/src/avrana), no self-updater, Seerr kept
+        create("avrana") {
+            dimension = "version"
+            applicationId = "net.avrana.media.tv"
+            manifestPlaceholders += mapOf(featureLeanback to true)
+            setFeatureFlag(featureUpdate, false)
+            setFeatureFlag(featureDiscover, true)
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

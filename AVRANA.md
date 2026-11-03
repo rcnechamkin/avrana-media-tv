@@ -1,0 +1,67 @@
+# Avrana Media TV
+
+A branding-only fork of [Wholphin](https://github.com/damontecres/Wholphin) (GPL-2.0, by damontecres and
+contributors). It behaves exactly like upstream Wholphin; only the name, launcher icon and TV banner differ.
+Upstream's licence, credits and open-source licence screen are unchanged.
+
+| | |
+|---|---|
+| Upstream base | `v1.0.9` (`2d87d526dbfabd94c5033e16d14c215b206e8b10`) |
+| Application ID | `net.avrana.media.tv` (installs alongside official Wholphin) |
+| Build variant | `avranaRelease` (flavor `avrana`) |
+| Self-updater | Off (`UPDATING_ENABLED=false`, `REQUEST_INSTALL_PACKAGES` removed) |
+| Seerr / Discover | On, as in upstream's default build |
+
+## What differs from upstream
+
+All branding is a product flavor with its own source set, so upstream files are almost untouched:
+
+- `app/build.gradle.kts`: the `avrana` flavor (application ID, leanback, updater off, Discover on).
+- `app/src/avrana/`: manifest (drops `REQUEST_INSTALL_PACKAGES`), `strings_avrana.xml` (app name),
+  `colors_avrana.xml` (icon/banner background), launcher icons and TV banner.
+- `app/src/main/.../WholphinApplication.kt`: the crash dialog uses `R.string.app_name` instead of the literal "Wholphin".
+- `avrana/`: the asset generator and the APK signing script; this file.
+
+Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the
+`wholphin://` deep-link scheme, and the Jellyfin display-preferences client key `Wholphin` (renaming it would drop
+server-side home settings). The "Wholphin Default"/"Wholphin Compact" home-row preset names are left as upstream's.
+
+## Brand assets
+
+Resized, not redrawn, from the AVRANA brand package v1.0.0 (the source of the assets in `rcnechamkin/avrana`):
+`04-Digital-Assets/App-Icons/android/` (adaptive foreground, legacy icon, background `#121214`) and
+`02-Logo-Exports/Product-Lockups/RGB/png/avrana-media-lockup-horizontal_cream_1920w.png` (banner). Regenerate with:
+
+```sh
+uv run --no-project --with pillow python avrana/make_brand_assets.py PATH/TO/AVRANA-Brand
+```
+
+The brand assets are AVRANA, all rights reserved; they are not covered by the GPL that covers the code.
+
+## Build
+
+Needs JDK 21, Android SDK platform `android-37.0` + build-tools `36.0.0`, and a GitHub token with `read:packages`
+for the playback extensions (ffmpeg, AV1, libmpv), passed through the environment only:
+
+```sh
+export ORG_GRADLE_PROJECT_WholphinExtensionsUsername=<github user>
+export ORG_GRADLE_PROJECT_WholphinExtensionsPassword=$(gh auth token)
+./gradlew :app:assembleAvranaRelease
+avrana/sign-apk.sh app/build/outputs/apk/avrana/release/Wholphin-avrana-release-*-universal.apk \
+    Avrana-Media-TV.apk PATH/TO/keystore.jks PATH/TO/password-file
+```
+
+Without the token the build still succeeds but logs "NOT found" for the extensions and uses the MPV stub.
+
+## Pulling upstream updates
+
+```sh
+git fetch upstream --tags
+git checkout avrana-branding
+git merge vX.Y.Z          # a stable upstream tag, not develop
+```
+
+Conflicts can only occur in `app/build.gradle.kts` (the flavor block) or `WholphinApplication.kt` (two lines).
+After merging, check that upstream hasn't added new launcher art or `Wholphin` user-facing strings
+(`git diff vOLD vX.Y.Z --stat -- app/src/main/res/mipmap-* app/src/main/res/values/strings.xml`), rebuild, and
+bump the release name. Keep the same signing key, or Android will refuse to update the installed app.
