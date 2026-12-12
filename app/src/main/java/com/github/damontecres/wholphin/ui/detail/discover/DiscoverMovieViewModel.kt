@@ -13,6 +13,7 @@ import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.DiscoverRating
 import com.github.damontecres.wholphin.data.model.RemoteTrailer
 import com.github.damontecres.wholphin.data.model.RequestStatus
+import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.data.model.SeerrPermission
 import com.github.damontecres.wholphin.data.model.Trailer
@@ -59,10 +60,11 @@ class DiscoverMovieViewModel
         private val navigationManager: NavigationManager,
         private val backdropService: BackdropService,
         val serverRepository: ServerRepository,
-        val seerrService: SeerrService,
-        private val seerrServerRepository: SeerrServerRepository,
+        override val seerrService: SeerrService,
+        override val seerrServerRepository: SeerrServerRepository,
         @Assisted val item: DiscoverItem,
-    ) : ViewModel() {
+    ) : ViewModel(),
+        DiscoverViewModel {
         @AssistedFactory
         interface Factory {
             fun create(item: DiscoverItem): DiscoverMovieViewModel
@@ -72,6 +74,8 @@ class DiscoverMovieViewModel
         val state: StateFlow<DiscoverMovieState> = _state
 
         val userConfig = seerrServerRepository.current.map { it?.config }
+        val requestEnabled =
+            seerrServerRepository.current.map { it?.requestMovieEnabled ?: false }
         val request4kEnabled =
             seerrServerRepository.current.map { it?.request4kMovieEnabled ?: false }
 
@@ -191,7 +195,7 @@ class DiscoverMovieViewModel
                     return@launchIO
                 }
                 try {
-                    seerrService.api.requestApi.requestPost(
+                    val postRequest =
                         RequestPostRequest(
                             is4k = request.is4k,
                             mediaId = request.movieId,
@@ -205,8 +209,9 @@ class DiscoverMovieViewModel
                             profileId = request.profileId,
                             rootFolder = request.folder,
                             tags = emptyList(),
-                        ),
-                    )
+                        )
+                    Timber.v("postRequest=%s", postRequest)
+                    seerrService.api.requestApi.requestPost(postRequest)
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
@@ -255,6 +260,19 @@ class DiscoverMovieViewModel
                         )
                     }
                 }
+            }
+        }
+
+        fun toggleBlocklist() {
+            viewModelScope.launchIO {
+                val availability =
+                    SeerrAvailability.from(
+                        state.value.movie.successValue
+                            ?.mediaInfo
+                            ?.status,
+                    ) ?: SeerrAvailability.UNKNOWN
+                toggleBlocklist(context, item.id, availability)
+                init()
             }
         }
     }

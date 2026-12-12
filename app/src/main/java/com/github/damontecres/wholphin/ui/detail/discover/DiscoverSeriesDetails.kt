@@ -38,6 +38,7 @@ import com.github.damontecres.wholphin.data.model.DiscoverRating
 import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrPermission
 import com.github.damontecres.wholphin.data.model.Trailer
+import com.github.damontecres.wholphin.data.model.canRequestTv
 import com.github.damontecres.wholphin.data.model.hasPermission
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.SeerrUserConfig
@@ -87,6 +88,7 @@ fun DiscoverSeriesDetails(
     val context = LocalContext.current
     val resources = LocalResources.current
     val state by viewModel.state.collectAsState()
+    val requestEnabled by viewModel.requestEnabled.collectAsState()
     val request4kEnabled by viewModel.request4kEnabled.collectAsState()
 
     var overviewDialog by remember { mutableStateOf<ItemDetailsDialogInfo?>(null) }
@@ -111,6 +113,7 @@ fun DiscoverSeriesDetails(
             DiscoverSeriesDetailsContent(
                 preferences = preferences,
                 series = item,
+                availability = state.availability,
                 userConfig = userConfig,
                 rating = state.rating,
                 canCancel = state.canCancelRequest,
@@ -152,6 +155,7 @@ fun DiscoverSeriesDetails(
                 },
                 onLongClickPerson = { _, _ -> },
                 onLongClickSimilar = { _, _ -> },
+                toggleBlocklistOnClick = { viewModel.toggleBlocklist() },
             )
         }
     }
@@ -187,6 +191,7 @@ fun DiscoverSeriesDetails(
             title = state.tvSeries.successValue?.name ?: "",
             seasons = state.seasons,
             seasons4k = state.seasons4k,
+            requestEnabled = requestEnabled,
             request4kEnabled = request4kEnabled,
             onSubmit = {
                 showRequestSeasonDialog = false
@@ -211,6 +216,7 @@ fun DiscoverSeriesDetailsContent(
     preferences: UserPreferences,
     userConfig: SeerrUserConfig?,
     series: TvDetails,
+    availability: SeerrAvailability,
     rating: DiscoverRating?,
     canCancel: Boolean,
     seasons: List<RequestSeason>,
@@ -228,6 +234,7 @@ fun DiscoverSeriesDetailsContent(
     onClickPerson: (DiscoverItem) -> Unit,
     onLongClickPerson: (Int, DiscoverItem) -> Unit,
     onLongClickSimilar: (Int, DiscoverItem) -> Unit,
+    toggleBlocklistOnClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -274,14 +281,13 @@ fun DiscoverSeriesDetailsContent(
                                     .padding(top = HeaderUtils.topPadding, bottom = 16.dp),
                         )
                         ExpandableDiscoverButtons(
-                            availability =
-                                SeerrAvailability.from(series.mediaInfo?.status)
-                                    ?: SeerrAvailability.UNKNOWN,
+                            availability = availability,
                             requestOnClick = requestOnClick,
                             pendingOnClick = requestOnClick,
                             cancelOnClick = cancelOnClick,
                             moreOnClick = moreOnClick,
                             goToOnClick = goToOnClick,
+                            toggleBlocklistOnClick = toggleBlocklistOnClick,
                             buttonOnFocusChanged = {
                                 if (it.isFocused) {
                                     position = HEADER_ROW
@@ -290,8 +296,9 @@ fun DiscoverSeriesDetailsContent(
                                     }
                                 }
                             },
-                            canRequest = userConfig.hasPermission(SeerrPermission.REQUEST),
+                            canRequest = userConfig.canRequestTv,
                             canCancel = canCancel,
+                            canManageBlocklist = userConfig.hasPermission(SeerrPermission.MANAGE_BLOCKLIST),
                             trailers = trailers,
                             trailerOnClick = trailerOnClick,
                             modifier =

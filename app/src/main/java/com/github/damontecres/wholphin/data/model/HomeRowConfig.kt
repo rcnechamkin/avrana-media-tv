@@ -1,4 +1,7 @@
-@file:UseSerializers(UUIDSerializer::class)
+@file:UseSerializers(
+    UUIDSerializer::class,
+    DateTimeSerializer::class,
+)
 
 package com.github.damontecres.wholphin.data.model
 
@@ -7,11 +10,16 @@ import com.github.damontecres.wholphin.ui.AspectRatio
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.components.ViewOptionImageType
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
+import com.github.damontecres.wholphin.ui.main.settings.Options
+import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
+import org.jellyfin.sdk.model.serializer.DateTimeSerializer
 import org.jellyfin.sdk.model.serializer.UUIDSerializer
 import java.util.UUID
 
@@ -168,24 +176,55 @@ sealed interface HomeRowConfig {
         val parentId: UUID,
         val recursive: Boolean = false,
         val sort: SortAndDirection? = null,
+        val filter: GetItemsFilter = GetItemsFilter(),
+        override val title: String? = null,
         override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
-    ) : HomeRowConfig {
+    ) : HomeRowConfig,
+        HasHomeRowTitle {
         override fun updateViewOptions(viewOptions: HomeRowViewOptions): ByParent = this.copy(viewOptions = viewOptions)
     }
 
     /**
-     * An arbitrary [GetItemsRequest] allowing to query for anything
+     * An arbitrary [HomeGetItemsFilter] allowing to query for most anything
      */
     @Serializable
     @SerialName("GetItems")
     data class GetItems(
-        val name: String,
-        val getItems: GetItemsRequest,
+        override val title: String,
+        val filter: HomeGetItemsFilter,
         override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
-    ) : HomeRowConfig {
+    ) : HomeRowConfig,
+        HasHomeRowTitle {
         override fun updateViewOptions(viewOptions: HomeRowViewOptions): GetItems = this.copy(viewOptions = viewOptions)
     }
+
+    /**
+     * Fetch items from an arbitrary Jellyfin endpoint that returns a QueryResult<BaseItemDto>.
+     * Lets third-party plugins (e.g. home-sections) contribute rows without Wholphin needing
+     * specific knowledge of them.
+     *
+     * Headers/Query are a list of [KeyValueEntry] (not a Map) because the server-side plugin
+     * config is persisted as XML, which doesn't support IDictionary.
+     */
+    @Serializable
+    @SerialName("CustomEndpoint")
+    data class CustomEndpoint(
+        val endpoint: String,
+        override val title: String,
+        val headers: List<KeyValueEntry>? = null,
+        val query: List<KeyValueEntry>? = null,
+        override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
+    ) : HomeRowConfig,
+        HasHomeRowTitle {
+        override fun updateViewOptions(viewOptions: HomeRowViewOptions): CustomEndpoint = this.copy(viewOptions = viewOptions)
+    }
 }
+
+@Serializable
+data class KeyValueEntry(
+    val key: String,
+    val value: String,
+)
 
 /**
  * Root class for home page settings
@@ -226,6 +265,15 @@ data class HomeRowViewOptions(
     val episodeAspectRatio: AspectRatio = AspectRatio.TALL,
     val episodeImageType: ViewOptionImageType = ViewOptionImageType.PRIMARY,
 ) {
+    /**
+     * Returns a valid [HomeRowViewOptions] based on minimum and maximum values
+     */
+    fun ensureValid(): HomeRowViewOptions =
+        copy(
+            heightDp = heightDp.coerceIn(Options.ViewOptionsCardHeight.min.toInt(), Options.ViewOptionsCardHeight.max.toInt()),
+            spacing = spacing.coerceIn(Options.ViewOptionsSpacing.min.toInt(), Options.ViewOptionsSpacing.max.toInt()),
+        )
+
     companion object {
         val genreDefault =
             HomeRowViewOptions(
@@ -240,4 +288,62 @@ data class HomeRowViewOptions(
                 contentScale = PrefContentScale.FIT,
             )
     }
+}
+
+/**
+ * Subset of [GetItemsFilter]
+ */
+@Serializable
+data class HomeGetItemsFilter(
+    val sortBy: List<ItemSortBy>? = null,
+    val sortOrder: List<SortOrder>? = null,
+    val ids: List<UUID>? = null,
+    val minCommunityRating: Double? = null,
+    val minCriticRating: Double? = null,
+    val recursive: Boolean? = null,
+    val searchTerm: String? = null,
+    val parentId: UUID? = null,
+    val includeItemTypes: List<BaseItemKind>? = null,
+    val isFavorite: Boolean? = null,
+    val isPlayed: Boolean? = null,
+    val officialRatings: Collection<String>? = null,
+    val tags: List<String>? = null,
+    val years: List<Int>? = null,
+    val personIds: List<UUID>? = null,
+    val minOfficialRating: String? = null,
+    val hasOfficialRating: Boolean? = null,
+    val studioIds: List<UUID>? = null,
+    val genreIds: List<UUID>? = null,
+    val minPremiereDate: LocalDateTime? = null,
+    val maxPremiereDate: LocalDateTime? = null,
+) {
+    fun asGetItemsRequest() =
+        GetItemsRequest(
+            sortBy = sortBy,
+            sortOrder = sortOrder,
+            ids = ids,
+            minCommunityRating = minCommunityRating,
+            minCriticRating = minCriticRating,
+            recursive = recursive,
+            searchTerm = searchTerm,
+            parentId = parentId,
+            includeItemTypes = includeItemTypes,
+            isFavorite = isFavorite,
+            isPlayed = isPlayed,
+            officialRatings = officialRatings,
+            tags = tags,
+            years = years,
+            personIds = personIds,
+            minOfficialRating = minOfficialRating,
+            hasOfficialRating = hasOfficialRating,
+            studioIds = studioIds,
+            genreIds = genreIds,
+        )
+}
+
+/**
+ * Marks that a [HomeRowConfig] has a specific title instead of a predefined one
+ */
+interface HasHomeRowTitle {
+    val title: String?
 }

@@ -19,6 +19,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.github.damontecres.wholphin.MainActivity
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.data.RestoredSession
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.AppPreference
@@ -32,7 +33,7 @@ import dagger.assisted.AssistedInject
 import kotlinx.coroutines.flow.firstOrNull
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.exception.ApiClientException
-import org.jellyfin.sdk.api.client.extensions.userLibraryApi
+import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.api.request.GetLatestMediaRequest
@@ -42,6 +43,8 @@ import timber.log.Timber
 import java.time.ZoneId
 import java.util.Date
 import java.util.UUID
+import kotlin.collections.contains
+import kotlin.collections.orEmpty
 import kotlin.time.Duration.Companion.minutes
 
 /**
@@ -61,6 +64,26 @@ class TvProviderWorker
         private val latestNextUpService: LatestNextUpService,
         private val imageUrlService: ImageUrlService,
     ) : CoroutineWorker(context, workerParams) {
+        fun BaseItem.getLocalImage(imageType: ImageType? = null): Uri? {
+            val imageType =
+                imageType
+                    ?: when (this.type) {
+                        BaseItemKind.EPISODE -> {
+                            ImageType.THUMB
+                        }
+
+                        else -> {
+                            if (ImageType.THUMB in this.data.imageTags.orEmpty()) {
+                                ImageType.THUMB
+                            } else {
+                                ImageType.PRIMARY
+                            }
+                        }
+                    }
+            val serverUri = imageUrlService.getItemImageUrl(this, imageType) ?: return null
+            return ImageProvider.getImageUri(serverUri)
+        }
+
         override suspend fun doWork(): Result {
             Timber.d("Start")
             val serverId =
@@ -70,12 +93,8 @@ class TvProviderWorker
 
             if (api.baseUrl.isNullOrBlank() || api.accessToken.isNullOrBlank()) {
                 // Not active
-                var currentUser = serverRepository.current.value
-                if (currentUser == null) {
-                    serverRepository.restoreSession(serverId, userId)
-                    currentUser = serverRepository.current.value
-                }
-                if (currentUser == null) {
+                val result = serverRepository.restoreLastSession()
+                if (result !is RestoredSession.Success) {
                     Timber.w("No user found during run")
                     return Result.failure()
                 }
@@ -218,12 +237,8 @@ class TvProviderWorker
                     }
 
                     setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9)
-                    val imageType =
-                        when (item.type) {
-                            BaseItemKind.EPISODE -> ImageType.THUMB
-                            else -> if (ImageType.THUMB in item.data.imageTags.orEmpty()) ImageType.THUMB else ImageType.PRIMARY
-                        }
-                    setPosterArtUri(imageUrlService.getItemImageUrl(item, imageType)!!.toUri())
+
+                    setPosterArtUri(item.getLocalImage())
 
                     setIntent(
                         Intent(context, MainActivity::class.java)
@@ -261,7 +276,7 @@ class TvProviderWorker
             val channelsPrefs = context.getSharedPreferences("channels", Context.MODE_PRIVATE)
 
             val latest =
-                api.userLibraryApi
+                api.libraryApi
                     .getLatestMedia(
                         GetLatestMediaRequest(
                             fields = SlimItemFields,
@@ -360,7 +375,7 @@ class TvProviderWorker
                     }
 
                     setPosterArtAspectRatio(TvContractCompat.PreviewProgramColumns.ASPECT_RATIO_16_9)
-                    setPosterArtUri(imageUrlService.getItemImageUrl(item, ImageType.THUMB)!!.toUri())
+                    setPosterArtUri(item.getLocalImage(ImageType.THUMB))
 
                     setIntent(
                         Intent(context, MainActivity::class.java)

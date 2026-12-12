@@ -9,6 +9,7 @@ import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
 import com.github.damontecres.wholphin.services.UpdateChecker
+import com.github.damontecres.wholphin.ui.formatMaxBitrate
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.preferences.ConditionalPreferences
 import com.github.damontecres.wholphin.ui.preferences.PreferenceGroup
@@ -345,7 +346,7 @@ sealed interface AppPreference<Pref, T> {
 
         const val MEGA_BIT = 1024 * 1024L
         const val DEFAULT_BITRATE = 100 * MEGA_BIT
-        private val bitrateValues =
+        val bitrateValues =
             listOf(
                 500 * 1024L,
                 750 * 1024L,
@@ -378,11 +379,7 @@ sealed interface AppPreference<Pref, T> {
                 summarizer = { value ->
                     if (value != null) {
                         val v = bitrateValues.getOrNull(value.toInt()) ?: DEFAULT_BITRATE
-                        if (v < MEGA_BIT) {
-                            "${v / 1024} kbps"
-                        } else {
-                            "${v / MEGA_BIT} Mbps"
-                        }
+                        formatMaxBitrate(v)
                     } else {
                         null
                     }
@@ -456,15 +453,69 @@ sealed interface AppPreference<Pref, T> {
                 summaryOff = R.string.disabled,
             )
 
-        val DirectPlayDoviProfile7 =
-            AppSwitchPreference<AppPreferences>(
-                title = R.string.force_dovi_profile_7,
-                defaultValue = false,
-                getter = { it.playbackPreferences.overrides.directPlayDolbyVisionEL },
+        val Hdr10Override =
+            AppChoicePreference<AppPreferences, HdrOverrideMode>(
+                title = R.string.hdr10_override,
+                defaultValue = HdrOverrideMode.HDR_OVERRIDE_AUTO,
+                getter = { it.playbackPreferences.overrides.hdr10Override },
                 setter = { prefs, value ->
-                    prefs.updatePlaybackOverrides { directPlayDolbyVisionEL = value }
+                    prefs.updatePlaybackOverrides { hdr10Override = value }
                 },
-                summary = R.string.force_dovi_profile_7_summary,
+                displayValues = R.array.hdr_override_modes,
+                indexToValue = { HdrOverrideMode.forNumber(it) ?: HdrOverrideMode.HDR_OVERRIDE_AUTO },
+                valueToIndex = { if (it != HdrOverrideMode.UNRECOGNIZED) it.number else 0 },
+            )
+
+        val Hdr10PlusOverride =
+            AppChoicePreference<AppPreferences, HdrOverrideMode>(
+                title = R.string.hdr10_plus_override,
+                defaultValue = HdrOverrideMode.HDR_OVERRIDE_AUTO,
+                getter = { it.playbackPreferences.overrides.hdr10PlusOverride },
+                setter = { prefs, value ->
+                    prefs.updatePlaybackOverrides { hdr10PlusOverride = value }
+                },
+                displayValues = R.array.hdr_override_modes,
+                indexToValue = { HdrOverrideMode.forNumber(it) ?: HdrOverrideMode.HDR_OVERRIDE_AUTO },
+                valueToIndex = { if (it != HdrOverrideMode.UNRECOGNIZED) it.number else 0 },
+            )
+
+        val DoviProfile5Override =
+            AppChoicePreference<AppPreferences, HdrOverrideMode>(
+                title = R.string.dovi_profile_5,
+                defaultValue = HdrOverrideMode.HDR_OVERRIDE_AUTO,
+                getter = { it.playbackPreferences.overrides.doviProfile5Override },
+                setter = { prefs, value ->
+                    prefs.updatePlaybackOverrides { doviProfile5Override = value }
+                },
+                displayValues = R.array.hdr_override_modes,
+                indexToValue = { HdrOverrideMode.forNumber(it) ?: HdrOverrideMode.HDR_OVERRIDE_AUTO },
+                valueToIndex = { if (it != HdrOverrideMode.UNRECOGNIZED) it.number else 0 },
+            )
+
+        val DoviProfile7Override =
+            AppChoicePreference<AppPreferences, HdrOverrideMode>(
+                title = R.string.dovi_profile_7,
+                defaultValue = HdrOverrideMode.HDR_OVERRIDE_AUTO,
+                getter = { it.playbackPreferences.overrides.doviProfile7Override },
+                setter = { prefs, value ->
+                    prefs.updatePlaybackOverrides { doviProfile7Override = value }
+                },
+                displayValues = R.array.hdr_override_modes,
+                indexToValue = { HdrOverrideMode.forNumber(it) ?: HdrOverrideMode.HDR_OVERRIDE_AUTO },
+                valueToIndex = { if (it != HdrOverrideMode.UNRECOGNIZED) it.number else 0 },
+            )
+
+        val DoviProfile8Override =
+            AppChoicePreference<AppPreferences, HdrOverrideMode>(
+                title = R.string.dovi_profile_8,
+                defaultValue = HdrOverrideMode.HDR_OVERRIDE_AUTO,
+                getter = { it.playbackPreferences.overrides.doviProfile8Override },
+                setter = { prefs, value ->
+                    prefs.updatePlaybackOverrides { doviProfile8Override = value }
+                },
+                displayValues = R.array.hdr_override_modes,
+                indexToValue = { HdrOverrideMode.forNumber(it) ?: HdrOverrideMode.HDR_OVERRIDE_AUTO },
+                valueToIndex = { if (it != HdrOverrideMode.UNRECOGNIZED) it.number else 0 },
             )
 
         val DecodeAv1 =
@@ -477,6 +528,16 @@ sealed interface AppPreference<Pref, T> {
                 },
                 summaryOn = R.string.enabled,
                 summaryOff = R.string.disabled,
+            )
+
+        val AvcLevelOverride =
+            AppClickablePreference<AppPreferences>(
+                title = R.string.avc_level,
+            )
+
+        val HevcLevelOverride =
+            AppClickablePreference<AppPreferences>(
+                title = R.string.hevc_level,
             )
 
         val CinemaMode =
@@ -852,6 +913,12 @@ sealed interface AppPreference<Pref, T> {
                 destination = Destination.SubtitleSettings(false),
             )
 
+        val CardInterface =
+            AppDestinationPreference<AppPreferences>(
+                title = R.string.card_customization,
+                destination = Destination.CardSettings,
+            )
+
         val RefreshRateSwitching =
             AppSwitchPreference<AppPreferences>(
                 title = R.string.refresh_rate_switching,
@@ -917,6 +984,12 @@ sealed interface AppPreference<Pref, T> {
             AppDestinationPreference<AppPreferences>(
                 title = R.string.mpv_options,
                 destination = Destination.Settings(PreferenceScreenOption.MPV),
+            )
+
+        val HdrFormatSettings =
+            AppDestinationPreference<AppPreferences>(
+                title = R.string.hdr_formats,
+                destination = Destination.Settings(PreferenceScreenOption.HDR_FORMATS),
             )
 
         val MpvHardwareDecoding =
@@ -1120,6 +1193,7 @@ val basicPreferences =
                     AppPreference.RememberSelectedTab,
                     AppPreference.PlayThemeMusic,
                     AppPreference.SubtitleStyle,
+                    AppPreference.CardInterface,
                     AppPreference.ThemeColors,
                     AppPreference.ScreensaverSettings,
                 ),
@@ -1183,8 +1257,19 @@ private val ExoPlayerSettings =
         AppPreference.Ac3Supported,
         AppPreference.AssSubtitleMode,
         AppPreference.DirectPlayPgs,
-        AppPreference.DirectPlayDoviProfile7,
         AppPreference.DecodeAv1,
+        AppPreference.HdrFormatSettings,
+        AppPreference.AvcLevelOverride,
+        AppPreference.HevcLevelOverride,
+    )
+
+private val HdrFormatSettings =
+    listOf(
+        AppPreference.Hdr10Override,
+        AppPreference.Hdr10PlusOverride,
+        AppPreference.DoviProfile5Override,
+        AppPreference.DoviProfile7Override,
+        AppPreference.DoviProfile8Override,
     )
 
 val ExoPlayerPreferences =
@@ -1192,6 +1277,14 @@ val ExoPlayerPreferences =
         PreferenceGroup(
             title = R.string.exoplayer_options,
             preferences = ExoPlayerSettings,
+        ),
+    )
+
+val HdrFormatPreferences =
+    listOf(
+        PreferenceGroup(
+            title = R.string.hdr_formats,
+            preferences = HdrFormatSettings,
         ),
     )
 

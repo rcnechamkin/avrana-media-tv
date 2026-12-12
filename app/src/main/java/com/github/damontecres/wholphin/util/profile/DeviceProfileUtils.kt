@@ -5,6 +5,8 @@ package com.github.damontecres.wholphin.util.profile
 import android.media.MediaCodecInfo
 import android.util.Size
 import androidx.media3.common.MimeTypes
+import com.github.damontecres.wholphin.preferences.AssPlaybackMode
+import com.github.damontecres.wholphin.preferences.PlaybackOverrides
 import com.github.damontecres.wholphin.util.profile.KnownDefects.supportsHi10P52
 import org.jellyfin.sdk.model.api.CodecType
 import org.jellyfin.sdk.model.api.DlnaProfileType
@@ -12,9 +14,9 @@ import org.jellyfin.sdk.model.api.EncodingContext
 import org.jellyfin.sdk.model.api.MediaStreamProtocol
 import org.jellyfin.sdk.model.api.ProfileConditionValue
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
-import org.jellyfin.sdk.model.api.VideoRangeType
 import org.jellyfin.sdk.model.deviceprofile.DeviceProfileBuilder
 import org.jellyfin.sdk.model.deviceprofile.buildDeviceProfile
+import kotlin.enums.EnumEntries
 
 private val downmixSupportedAudioCodecs =
     arrayOf(
@@ -67,16 +69,20 @@ private fun Size.min(min: Int) = if (min > 0 && height > min) Size(width, min) e
 fun createDeviceProfile(
     mediaTest: MediaCodecCapabilitiesTest,
     maxBitrate: Int,
-    isAC3Enabled: Boolean,
-    downMixAudio: Boolean,
-    assDirectPlay: Boolean,
-    pgsDirectPlay: Boolean,
-    dolbyVisionELDirectPlay: Boolean,
-    decodeAv1: Boolean,
+    overrides: PlaybackOverrides,
     jellyfinTenEleven: Boolean,
     preferAc3ForSurround: Boolean,
-    maxResolution: Int,
+    forceEnabledHdr: Set<String>,
+    forceDisabledHdr: Set<String>,
+    directPlayInvalidDolbyVision: Boolean,
 ) = buildDeviceProfile {
+    val isAC3Enabled = overrides.ac3Supported
+    val downMixAudio = overrides.downmixStereo
+    val assDirectPlay = overrides.assPlaybackMode != AssPlaybackMode.ASS_TRANSCODE
+    val pgsDirectPlay = overrides.directPlayPgs
+    val decodeAv1 = overrides.decodeAv1
+    val maxResolution = overrides.maxResolution
+
     val allowedAudioCodecs =
         when {
             downMixAudio -> {
@@ -96,17 +102,21 @@ fun createDeviceProfile(
 
     val supportsHevc = mediaTest.supportsHevc()
     val supportsHevcMain10 = mediaTest.supportsHevcMain10()
-    val hevcMainLevel = mediaTest.getHevcMainLevel()
-    val hevcMain10Level = mediaTest.getHevcMain10Level()
+    val hevcLevelOverride = level(HevcLevel.entries, overrides.hevcLevel)
+    val hevcMainLevel = hevcLevelOverride ?: mediaTest.getHevcMainLevel()
+    val hevcMain10Level = hevcLevelOverride ?: mediaTest.getHevcMain10Level()
+
     val supportsAVC = mediaTest.supportsAVC()
     val supportsAVCHigh10 = mediaTest.supportsAVCHigh10() || supportsHi10P52
-    val avcMainLevel = mediaTest.getAVCMainLevel()
+    val avcLevelOverride = level(AvcLevel.entries, overrides.avcLevel)
+    val avcMainLevel = avcLevelOverride ?: mediaTest.getAVCMainLevel()
     val avcHigh10Level =
-        if (supportsHi10P52) {
-            MediaCodecInfo.CodecProfileLevel.AVCLevel52
-        } else {
-            mediaTest.getAVCHigh10Level()
-        }
+        avcLevelOverride
+            ?: if (supportsHi10P52) {
+                MediaCodecInfo.CodecProfileLevel.AVCLevel52
+            } else {
+                mediaTest.getAVCHigh10Level()
+            }
     val supportsAV1 = mediaTest.supportsAV1()
     val supportsAV1Main10 = mediaTest.supportsAV1Main10()
     val supportsVC1 = mediaTest.supportsVc1()
@@ -148,9 +158,9 @@ fun createDeviceProfile(
         videoCodec(Codec.Video.H264)
 
         if (preferAc3ForSurround) {
-            audioCodec(*allowedAudioCodecs)
-        } else {
             audioCodec(Codec.Audio.AC3)
+        } else {
+            audioCodec(*allowedAudioCodecs)
         }
 
         copyTimestamps = false
@@ -467,60 +477,60 @@ fun createDeviceProfile(
 
     // / HDR exclude list
 
-    // TODO Use VideoRangeType enum with Jellyfin 10.11 based SDK
     val unsupportedRangeTypesAv1 =
         buildSet {
-            if (jellyfinTenEleven) add("DOVIInvalid")
+            if (jellyfinTenEleven && !(directPlayInvalidDolbyVision && supportsAV1DolbyVision)) {
+                add(WholphinVideoRangeType.DOVI_INVALID.serialName)
+            }
 
             if (!decodeAv1) {
                 if (!supportsAV1DolbyVision) {
-                    add(VideoRangeType.DOVI.serialName)
-                    if (!supportsAV1HDR10) add(VideoRangeType.DOVI_WITH_HDR10.serialName)
-                    if (jellyfinTenEleven && !supportsAV1HDR10Plus) add("DOVIWithHDR10Plus")
+                    add(WholphinVideoRangeType.DOVI.serialName)
+                    if (!supportsAV1HDR10) add(WholphinVideoRangeType.DOVI_WITH_HDR10.serialName)
+                    if (jellyfinTenEleven && !supportsAV1HDR10Plus) add(WholphinVideoRangeType.DOVI_WITH_HDR10_PLUS.serialName)
                 }
 
                 if (!supportsAV1HDR10Plus) {
-                    add(VideoRangeType.HDR10_PLUS.serialName)
+                    add(WholphinVideoRangeType.HDR10_PLUS.serialName)
 
-                    if (!mediaTest.supportsAV1HDR10()) add(VideoRangeType.HDR10.serialName)
+                    if (!mediaTest.supportsAV1HDR10()) add(WholphinVideoRangeType.HDR10.serialName)
                 }
             }
-        }
+        } - forceEnabledHdr + forceDisabledHdr
 
-    // TODO Use VideoRangeType enum with Jellyfin 10.11 based SDK
     val unsupportedRangeTypesHevc =
         buildSet {
-            if (jellyfinTenEleven) add("DOVIInvalid")
+            if (jellyfinTenEleven && !(directPlayInvalidDolbyVision && supportsHevcDolbyVision)) {
+                add(WholphinVideoRangeType.DOVI_INVALID.serialName)
+            }
 
             if (!supportsHevcDolbyVisionEL) {
-                if (!dolbyVisionELDirectPlay) {
-                    if (jellyfinTenEleven) {
-                        add("DOVIWithEL")
-                        if (!supportsHevcHDR10Plus && !KnownDefects.hevcDoviHdr10PlusBug) add("DOVIWithELHDR10Plus")
+                if (jellyfinTenEleven) {
+                    add(WholphinVideoRangeType.DOVI_WITH_EL.serialName)
+                    if (!supportsHevcHDR10Plus && !KnownDefects.hevcDoviHdr10PlusBug) {
+                        add(WholphinVideoRangeType.DOVI_WITH_EL_HDR10_PLUS.serialName)
                     }
                 }
 
                 if (!supportsHevcDolbyVision) {
-                    add(VideoRangeType.DOVI.serialName)
-                    if (!supportsHevcHDR10) add(VideoRangeType.DOVI_WITH_HDR10.serialName)
+                    add(WholphinVideoRangeType.DOVI.serialName)
+                    if (!supportsHevcHDR10) add(WholphinVideoRangeType.DOVI_WITH_HDR10.serialName)
                     if (jellyfinTenEleven && !supportsHevcHDR10Plus && !KnownDefects.hevcDoviHdr10PlusBug) {
-                        add(
-                            "DOVIWithHDR10Plus",
-                        )
+                        add(WholphinVideoRangeType.DOVI_WITH_HDR10_PLUS.serialName)
                     }
                 }
             }
 
             if (!supportsHevcHDR10Plus) {
-                add(VideoRangeType.HDR10_PLUS.serialName)
-                if (!supportsHevcHDR10) add(VideoRangeType.HDR10.serialName)
+                add(WholphinVideoRangeType.HDR10_PLUS.serialName)
+                if (!supportsHevcHDR10) add(WholphinVideoRangeType.HDR10.serialName)
             }
 
             if (jellyfinTenEleven && KnownDefects.hevcDoviHdr10PlusBug) {
-                add("DOVIWithHDR10Plus")
-                add("DOVIWithELHDR10Plus")
+                add(WholphinVideoRangeType.DOVI_WITH_HDR10_PLUS.serialName)
+                add(WholphinVideoRangeType.DOVI_WITH_EL_HDR10_PLUS.serialName)
             }
-        }
+        } - forceEnabledHdr + forceDisabledHdr
 
     // Display
     // Note: The codec profiles use a workaround to create correct behavior
@@ -632,3 +642,8 @@ fun DeviceProfileBuilder.subtitleProfile(
     if (hls) subtitleProfile(format, SubtitleDeliveryMethod.HLS)
     if (encode) subtitleProfile(format, SubtitleDeliveryMethod.ENCODE)
 }
+
+private fun <E> level(
+    entries: EnumEntries<E>,
+    level: Int,
+): Int? where E : Enum<E>, E : ProfileLevel = entries.firstOrNull { it.level == level }?.level

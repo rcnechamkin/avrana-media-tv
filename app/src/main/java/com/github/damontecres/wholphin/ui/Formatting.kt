@@ -9,6 +9,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
+import com.github.damontecres.wholphin.preferences.AppPreference.Companion.MEGA_BIT
+import com.github.damontecres.wholphin.ui.setup.ServerVersionSupported
+import org.jellyfin.sdk.model.ServerVersion
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaSegmentType
@@ -125,6 +128,9 @@ fun formatEpisodeNumber(episode: Int): String = formatStringWithFallback(R.strin
 /** Fallback season title when the library has no season name, e.g. `Season 2`. */
 fun formatSeasonNumber(season: Int): String = formatStringWithFallback(R.string.season_number, "Season %1\$d", season)
 
+/** Compact season label, e.g. `S2` */
+fun formatSeasonNumberShort(season: Int): String = formatStringWithFallback(R.string.season_number_short, "S%1\$d", season)
+
 /**
  * If the item has season & episode info, format as localized `S# E#`
  */
@@ -205,6 +211,13 @@ fun formatBytes(
 }
 
 fun formatBitrate(bitrate: Int) = formatBytes(bitrate.toLong(), byteRateSuffixes, 1000)
+
+fun formatMaxBitrate(bitrate: Long) =
+    if (bitrate < MEGA_BIT) {
+        "${bitrate / 1024} kbps"
+    } else {
+        "${bitrate / MEGA_BIT} Mbps"
+    }
 
 @get:StringRes
 val MediaSegmentType.stringRes: Int
@@ -319,3 +332,55 @@ fun Resources.formatDuration(duration: Duration): String =
             else -> getString(R.string.duration_seconds, seconds)
         }
     }
+
+fun Resources.serverSupportedMessage(
+    serverVersionSupported: ServerVersionSupported,
+    serverVersion: ServerVersion?,
+): String? {
+    val errorMsg =
+        when (serverVersionSupported) {
+            ServerVersionSupported.SUPPORTED -> {
+                null
+            }
+
+            ServerVersionSupported.NOT_SUPPORTED,
+            ServerVersionSupported.UNKNOWN,
+            -> {
+                getString(R.string.server_version_not_supported)
+            }
+
+            ServerVersionSupported.NOT_SUPPORTED_IN_FUTURE -> {
+                getString(R.string.server_version_not_supported_future)
+            }
+        }
+    return errorMsg?.let {
+        val msg =
+            if (serverVersion != null) {
+                "$it: $serverVersion"
+            } else {
+                it + ": " + getString(R.string.unknown)
+            }
+        msg + "\n" +
+            when (serverVersionSupported) {
+                ServerVersionSupported.SUPPORTED -> {
+                    ""
+                }
+
+                ServerVersionSupported.NOT_SUPPORTED,
+                ServerVersionSupported.UNKNOWN,
+                -> {
+                    getString(
+                        R.string.server_version_required,
+                        WholphinApplication.minimumServerVersion.toString(),
+                    )
+                }
+
+                ServerVersionSupported.NOT_SUPPORTED_IN_FUTURE -> {
+                    getString(
+                        R.string.server_version_required,
+                        WholphinApplication.newMinimumServerVersion.toString(),
+                    )
+                }
+            }
+    }
+}

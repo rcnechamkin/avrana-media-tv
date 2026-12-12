@@ -32,6 +32,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.JellyfinServer
+import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.components.CircularProgress
 import org.jellyfin.sdk.model.api.PublicSystemInfo
@@ -168,6 +169,12 @@ fun ServerIconCard(
             ) {
                 // Show connection status indicator or server name/letter
                 when {
+                    connectionStatus == ServerConnectionStatus.Pending -> {
+                        CircularProgress(
+                            modifier = Modifier.size(cardSize * 0.3f),
+                        )
+                    }
+
                     connectionStatus is ServerConnectionStatus.Error || serverVersionSupported != ServerVersionSupported.SUPPORTED -> {
                         // Show warning icon with server letter below
                         Column(
@@ -177,7 +184,12 @@ fun ServerIconCard(
                             Icon(
                                 imageVector = Icons.Default.Warning,
                                 contentDescription = (connectionStatus as? ServerConnectionStatus.Error)?.message,
-                                tint = MaterialTheme.colorScheme.errorContainer,
+                                tint =
+                                    if (serverVersionSupported == ServerVersionSupported.NOT_SUPPORTED_IN_FUTURE) {
+                                        AppColors.GoldenYellow
+                                    } else {
+                                        MaterialTheme.colorScheme.errorContainer
+                                    },
                                 modifier = Modifier.size(cardSize * 0.3f),
                             )
                             Text(
@@ -203,12 +215,6 @@ fun ServerIconCard(
                                 ),
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
-                        )
-                    }
-
-                    connectionStatus == ServerConnectionStatus.Pending -> {
-                        CircularProgress(
-                            modifier = Modifier.size(cardSize * 0.4f),
                         )
                     }
                 }

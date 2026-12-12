@@ -54,6 +54,9 @@ sealed class Destination(
     ) : Destination(true)
 
     @Serializable
+    data object CardSettings : Destination(true)
+
+    @Serializable
     data class Search(
         val query: String = "",
     ) : Destination()
@@ -134,7 +137,7 @@ sealed class Destination(
 
     @Serializable
     data class Slideshow(
-        val parentId: UUID,
+        val parentId: UUID?,
         val index: Int,
         val filter: CollectionFolderFilter,
         val sortAndDirection: SortAndDirection,
