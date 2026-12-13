@@ -187,6 +187,21 @@ fun AddSeerServerDialog(
             }
         }
 
+        SeerrAuthMethod.JELLYFIN_QUICK_CONNECT -> {
+            BasicDialog(
+                onDismissRequest = { authMethod = null },
+            ) {
+                AddSeerrServerQuickConnect(
+                    initialUrl = initialUrl ?: "",
+                    onSubmit = { url ->
+                        onSubmit.invoke(url, currentUsername ?: "", "", SeerrAuthMethod.JELLYFIN_QUICK_CONNECT)
+                    },
+                    status = status,
+                    modifier = Modifier.widthIn(min = 320.dp),
+                )
+            }
+        }
+
         SeerrAuthMethod.API_KEY -> {
             BasicDialog(
                 onDismissRequest = { authMethod = null },
@@ -225,6 +240,10 @@ fun ChooseSeerrLoginType(
             title = stringResource(R.string.seerr_login),
             items =
                 listOf(
+                    DialogItem(
+                        text = stringResource(R.string.seerr_quick_connect),
+                        onClick = { onChoose.invoke(SeerrAuthMethod.JELLYFIN_QUICK_CONNECT) },
+                    ),
                     DialogItem(
                         text = stringResource(R.string.api_key),
                         onClick = { onChoose.invoke(SeerrAuthMethod.API_KEY) },

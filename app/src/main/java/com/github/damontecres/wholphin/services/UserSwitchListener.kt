@@ -119,6 +119,7 @@ class UserSwitchListener
                                                         seerrUser.authMethod,
                                                         seerrUser.username,
                                                         seerrUser.password,
+                                                        serverRepository::authorizeQuickConnect,
                                                     )
                                                 } else {
                                                     seerrApi.api.usersApi.authMeGet()

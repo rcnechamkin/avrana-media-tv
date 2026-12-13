@@ -69,6 +69,9 @@ enum class SeerrAuthMethod {
     LOCAL,
     JELLYFIN,
     API_KEY,
+
+    /** Avrana: Jellyfin Quick Connect, approved automatically by the signed-in Jellyfin user (no password) */
+    JELLYFIN_QUICK_CONNECT,
 }
 
 /**

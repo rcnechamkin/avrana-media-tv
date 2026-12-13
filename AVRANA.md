@@ -21,6 +21,11 @@ All branding is a product flavor with its own source set, so upstream files are 
   `colors_avrana.xml` (icon background), launcher icons, and a plain PNG TV banner (`drawable-xhdpi/avrana_banner.png`,
   swapped in by the manifest because the Fire TV launcher falls back to the square icon for adaptive-icon banners).
 - `app/src/main/.../WholphinApplication.kt`: the crash dialog uses `R.string.app_name` instead of the literal "Wholphin".
+- Seerr sign-in with Jellyfin Quick Connect (`SeerrAuthMethod.JELLYFIN_QUICK_CONNECT`): Seerr starts a Quick Connect
+  request, the app approves the code as its signed-in Jellyfin user, so no password is needed; it repeats this on
+  each app start. Touches `SeerrApiClient.kt`, `SeerrServerRepository.kt`, `UserSwitchListener.kt`, the Seerr
+  setup dialog files, `PreferenceUtils.kt`, and adds `AddSeerrServerQuickConnect.kt` + `values/strings_avrana_seerr.xml`.
+  Needs Quick Connect enabled on Jellyfin and Seerr 3.x (`/auth/jellyfin/quickconnect/*`).
 - `avrana/`: the asset generator and the APK signing script; this file.
 
 Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the

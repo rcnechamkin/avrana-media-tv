@@ -160,7 +160,8 @@ class SeerrServerRepository
                 serverRepository.currentUser?.let { jellyfinUser ->
                     // TODO Need to update server early so that cookies are saved
                     seerrApi.update(server.url, null)
-                    val userConfig = seerrLogin(seerrApi.api, authMethod, username, password)
+                    val userConfig =
+                        seerrLogin(seerrApi.api, authMethod, username, password, serverRepository::authorizeQuickConnect)
 
                     val user =
                         SeerrUser(
@@ -194,7 +195,7 @@ class SeerrServerRepository
                         .readTimeout(6.seconds)
                         .build(),
                 )
-            seerrLogin(api, authMethod, username, passwordOrApiKey)
+            seerrLogin(api, authMethod, username, passwordOrApiKey, serverRepository::authorizeQuickConnect)
             return LoadingState.Success
         }
 
@@ -336,6 +337,7 @@ suspend fun seerrLogin(
     authMethod: SeerrAuthMethod,
     username: String?,
     password: String?,
+    authorizeQuickConnect: (suspend (code: String) -> Boolean)? = null,
 ): User =
     when (authMethod) {
         SeerrAuthMethod.LOCAL -> {
@@ -359,6 +361,13 @@ suspend fun seerrLogin(
         }
 
         SeerrAuthMethod.API_KEY -> {
+            client.usersApi.authMeGet()
+        }
+
+        SeerrAuthMethod.JELLYFIN_QUICK_CONNECT -> {
+            client.quickConnectLogin(
+                authorizeQuickConnect ?: error("Quick Connect needs a signed-in Jellyfin user"),
+            )
             client.usersApi.authMeGet()
         }
     }

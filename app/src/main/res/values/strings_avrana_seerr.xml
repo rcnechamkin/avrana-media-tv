@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Avrana: Seerr sign-in with Jellyfin Quick Connect. Not translated upstream. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="seerr_quick_connect">Quick Connect (this Jellyfin user)</string>
+    <string name="seerr_quick_connect_summary">Signs in to Seerr as the Jellyfin user you\'re using now. No password needed.</string>
+</resources>

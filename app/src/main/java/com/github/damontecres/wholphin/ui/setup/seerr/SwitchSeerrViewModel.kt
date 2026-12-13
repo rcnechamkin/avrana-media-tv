@@ -114,6 +114,7 @@ class SwitchSeerrViewModel
                     when (authMethod) {
                         SeerrAuthMethod.LOCAL,
                         SeerrAuthMethod.JELLYFIN,
+                        SeerrAuthMethod.JELLYFIN_QUICK_CONNECT,
                         -> {
                             seerrServerRepository.addAndChangeServer(
                                 url.toString(),

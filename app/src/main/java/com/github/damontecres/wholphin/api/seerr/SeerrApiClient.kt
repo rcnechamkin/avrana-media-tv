@@ -2,7 +2,15 @@ package com.github.damontecres.wholphin.api.seerr
 
 import com.github.damontecres.wholphin.api.seerr.infrastructure.ApiClient
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -61,6 +69,40 @@ class SeerrApiClient(
     val tvApi by create(::TvApi)
     val usersApi by create(::UsersApi)
     val watchlistApi by create(::WatchlistApi)
+
+    /**
+     * Avrana: sign in to Seerr with Jellyfin Quick Connect. Seerr starts a Quick Connect request on its
+     * Jellyfin server, [authorize] approves the code as the Jellyfin user this app is signed in as, then
+     * Seerr completes the sign-in and sets its session cookie in this client's cookie jar.
+     */
+    suspend fun quickConnectLogin(authorize: suspend (code: String) -> Boolean) {
+        val base = baseUrl.removeSuffix("/")
+        val json = "application/json".toMediaType()
+        val initiate =
+            post("$base/auth/jellyfin/quickconnect/initiate", "{}".toRequestBody(json))
+        val code = initiate["code"]?.jsonPrimitive?.content
+        val secret = initiate["secret"]?.jsonPrimitive?.content
+        require(!code.isNullOrBlank() && !secret.isNullOrBlank()) { "Seerr did not return a Quick Connect code" }
+        check(authorize(code)) { "Jellyfin did not approve the Quick Connect code" }
+        val body = buildString { append("{\"secret\":"); append(Json.encodeToString(secret)); append('}') }
+        post("$base/auth/jellyfin/quickconnect/authenticate", body.toRequestBody(json))
+    }
+
+    private suspend fun post(
+        url: String,
+        body: okhttp3.RequestBody,
+    ) = withContext(Dispatchers.IO) {
+        client.newCall(Request.Builder().url(url).post(body).build()).execute().use { response ->
+            val text = response.body.string()
+            if (!response.isSuccessful) {
+                throw com.github.damontecres.wholphin.api.seerr.infrastructure.ClientException(
+                    "Seerr Quick Connect failed: HTTP ${response.code}",
+                    response.code,
+                )
+            }
+            Json.parseToJsonElement(text.ifBlank { "{}" }).jsonObject
+        }
+    }
 }
 
 private class SeerrCookieJar : CookieJar {
