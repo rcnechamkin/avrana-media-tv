@@ -7,7 +7,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.jellyfin.sdk.api.client.ApiClient
@@ -48,8 +50,11 @@ class AvranaRailsService
             userId: UUID,
             limit: Int,
         ): List<BaseItem> {
-            if (!seerrServerRepository.active.first()) return emptyList()
-            val seerrUserId = seerrServerRepository.currentUserId.first() ?: return emptyList()
+            // The Seerr sign-in runs at app start alongside the home page; give it a moment.
+            withTimeoutOrNull(10_000) { seerrServerRepository.active.first { it } } ?: return emptyList()
+            val seerrUserId =
+                withTimeoutOrNull(5_000) { seerrServerRepository.currentUserId.filterNotNull().first() }
+                    ?: return emptyList()
             val requests =
                 seerrService.api.requestApi
                     .requestGet(
