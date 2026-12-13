@@ -6,7 +6,7 @@ Upstream's licence, credits and open-source licence screen are unchanged.
 
 | | |
 |---|---|
-| Upstream base | `v1.0.9` (`2d87d526dbfabd94c5033e16d14c215b206e8b10`) |
+| Upstream base | `develop` at `9a63c016` (pre-release `v1.1.2-30`, Jellyfin 12 SDK, #2170); previously `v1.0.9` |
 | Application ID | `net.avrana.media.tv` (installs alongside official Wholphin) |
 | Build variant | `avranaRelease` (flavor `avrana`) |
 | Self-updater | Off (`UPDATING_ENABLED=false`, `REQUEST_INSTALL_PACKAGES` removed) |
@@ -59,7 +59,8 @@ Without the token the build still succeeds but logs "NOT found" for the extensio
 ```sh
 git fetch upstream --tags
 git checkout avrana-branding
-git merge vX.Y.Z          # a stable upstream tag, not develop
+git merge vX.Y.Z          # a stable upstream tag, not develop (exception: v0.2 tracks develop for
+                          # Jellyfin 12; go back to tags once upstream ships v1.2.0)
 ```
 
 Conflicts can only occur in `app/build.gradle.kts` (the flavor block) or `WholphinApplication.kt` (two lines).
