@@ -198,6 +198,33 @@ sealed interface HomeRowConfig {
         override fun updateViewOptions(viewOptions: HomeRowViewOptions): GetItems = this.copy(viewOptions = viewOptions)
     }
 
+    /** Avrana: unwatched titles from your Seerr requests that are now in the library */
+    @Serializable
+    @SerialName("AvranaRequestedAvailable")
+    data class AvranaRequestedAvailable(
+        override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
+    ) : HomeRowConfig {
+        override fun updateViewOptions(viewOptions: HomeRowViewOptions): AvranaRequestedAvailable = this.copy(viewOptions = viewOptions)
+    }
+
+    /** Avrana: unwatched titles similar to the last film or show you finished */
+    @Serializable
+    @SerialName("AvranaBecauseYouWatched")
+    data class AvranaBecauseYouWatched(
+        override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
+    ) : HomeRowConfig {
+        override fun updateViewOptions(viewOptions: HomeRowViewOptions): AvranaBecauseYouWatched = this.copy(viewOptions = viewOptions)
+    }
+
+    /** Avrana: new Next Up episodes and new films from collections you've started, last 30 days */
+    @Serializable
+    @SerialName("AvranaNewForYou")
+    data class AvranaNewForYou(
+        override val viewOptions: HomeRowViewOptions = HomeRowViewOptions(),
+    ) : HomeRowConfig {
+        override fun updateViewOptions(viewOptions: HomeRowViewOptions): AvranaNewForYou = this.copy(viewOptions = viewOptions)
+    }
+
     /**
      * Fetch items from an arbitrary Jellyfin endpoint that returns a QueryResult<BaseItemDto>.
      * Lets third-party plugins (e.g. home-sections) contribute rows without Wholphin needing

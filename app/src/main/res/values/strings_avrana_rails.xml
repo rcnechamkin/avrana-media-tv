@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Avrana Media rails (not translated). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="avrana_new_for_you">New for You</string>
+    <string name="avrana_requested_available">Your Requests, Now Available</string>
+    <string name="avrana_because_you_watched">Because You Watched %1$s</string>
+    <string name="avrana_because_you_watched_empty">Because You Watched</string>
+    <string name="avrana_coming_soon_films">Films Coming Soon</string>
+    <string name="avrana_coming_soon_shows">Shows Coming Soon</string>
+</resources>

@@ -38,6 +38,7 @@ import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.CollectionType
+import kotlinx.coroutines.flow.first
 import timber.log.Timber
 import java.io.File
 import javax.inject.Inject
@@ -58,6 +59,7 @@ class HomeSettingsService
         private val displayPreferencesService: DisplayPreferencesService,
         private val serverPluginApi: ServerPluginApi,
         private val serverDao: JellyfinServerDao,
+        private val keyValueService: KeyValueService,
     ) {
         /**
          * The current home page settings
@@ -190,7 +192,8 @@ class HomeSettingsService
                 userId,
                 settings != null,
             )
-            return settings?.let {
+            val migrated = settings?.let { avranaAddRails(userId, resolvedSource, it) }
+            return migrated?.let { settings ->
                 val resolvedRows =
                     settings.rows.mapIndexed { index, config ->
                         resolve(index, config)
@@ -273,6 +276,61 @@ class HomeSettingsService
         }
 
         /**
+         * Avrana: a saved home page from before the Avrana rails gets them once, after its first Continue Watching / Next
+         * Up row, and is saved back where it came from. A member who removes them later keeps them removed.
+         */
+        private suspend fun avranaAddRails(
+            userId: UUID,
+            source: HomePageSettingsSource,
+            settings: HomePageSettings,
+        ): HomePageSettings {
+            if (source != HomePageSettingsSource.LOCAL && source != HomePageSettingsSource.SERVER_PROFILE) return settings
+            if (keyValueService.get(userId, AVRANA_RAILS_KEY, false).first()) return settings
+            val hasAny =
+                settings.rows.any {
+                    it is HomeRowConfig.AvranaNewForYou ||
+                        it is HomeRowConfig.AvranaRequestedAvailable ||
+                        it is HomeRowConfig.AvranaBecauseYouWatched
+                }
+            val updated =
+                if (hasAny) {
+                    settings
+                } else {
+                    val at =
+                        settings.rows
+                            .indexOfFirst {
+                                it is HomeRowConfig.ContinueWatchingCombined ||
+                                    it is HomeRowConfig.ContinueWatching ||
+                                    it is HomeRowConfig.NextUp
+                            }.let { if (it < 0) 0 else it + 1 }
+                    val rows = settings.rows.toMutableList()
+                    rows.addAll(at, avranaDefaultRails())
+                    settings.copy(rows = rows)
+                }
+            try {
+                if (updated !== settings) {
+                    when (source) {
+                        HomePageSettingsSource.LOCAL -> saveToLocal(userId, updated)
+                        else -> saveToServer(userId, updated)
+                    }
+                }
+                keyValueService.save(userId, AVRANA_RAILS_KEY, true)
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Timber.w(ex, "Could not save home page with Avrana rails")
+            }
+            return updated
+        }
+
+        private fun avranaDefaultRails(): List<HomeRowConfig> =
+            listOf(
+                HomeRowConfig.AvranaNewForYou(avranaDefaultPreset.continueWatching),
+                HomeRowConfig.AvranaRequestedAvailable(avranaDefaultPreset.movieLibrary),
+                HomeRowConfig.AvranaBecauseYouWatched(avranaDefaultPreset.movieLibrary),
+            )
+
+        /**
          * Create a default [HomePageResolvedSettings] using the available libraries
          */
         suspend fun createDefault(userId: UUID): HomePageResolvedSettings {
@@ -286,8 +344,14 @@ class HomeSettingsService
                     navDrawerService.getAllUserLibraries(userId, userDto?.tvAccess ?: false)
                 }
 
-            val includedIds =
+            // Avrana default: Recently Added in Movies and TV only (when both exist)
+            val avranaLibraries =
                 libraries
+                    .filter { it.collectionType == CollectionType.MOVIES || it.collectionType == CollectionType.TVSHOWS }
+                    .sortedBy { if (it.collectionType == CollectionType.MOVIES) 0 else 1 }
+                    .ifEmpty { libraries }
+            val includedIds =
+                avranaLibraries
                     .mapIndexed { index, library ->
                         val parentId = library.itemId
                         val title = getRecentlyAddedTitle(library.name)
@@ -298,7 +362,11 @@ class HomeSettingsService
                                 config = HomeRowConfig.TvPrograms(),
                             )
                         } else {
-                            val viewOptions = viewOptionsForCollectionType(library.collectionType)
+                            // Avrana: the Series Thumbs preset is the default look
+                            val viewOptions =
+                                library.collectionType
+                                    ?.let { avranaDefaultPreset.getByCollectionType(it) }
+                                    ?: viewOptionsForCollectionType(library.collectionType)
                             HomeRowConfigDisplay(
                                 id = index,
                                 title = title,
@@ -315,7 +383,22 @@ class HomeSettingsService
                     HomeRowConfigDisplay(
                         id = includedIds.size + 1,
                         title = ResStringProvider(R.string.combine_continue_next),
-                        config = HomeRowConfig.ContinueWatchingCombined(),
+                        config = HomeRowConfig.ContinueWatchingCombined(avranaDefaultPreset.continueWatching),
+                    ),
+                    HomeRowConfigDisplay(
+                        id = includedIds.size + 2,
+                        title = ResStringProvider(R.string.avrana_new_for_you),
+                        config = HomeRowConfig.AvranaNewForYou(avranaDefaultPreset.continueWatching),
+                    ),
+                    HomeRowConfigDisplay(
+                        id = includedIds.size + 3,
+                        title = ResStringProvider(R.string.avrana_requested_available),
+                        config = HomeRowConfig.AvranaRequestedAvailable(avranaDefaultPreset.movieLibrary),
+                    ),
+                    HomeRowConfigDisplay(
+                        id = includedIds.size + 4,
+                        title = ResStringProvider(R.string.avrana_because_you_watched_empty),
+                        config = HomeRowConfig.AvranaBecauseYouWatched(avranaDefaultPreset.movieLibrary),
                     ),
                 )
             val rowConfig = continueWatchingRow + includedIds
@@ -569,6 +652,18 @@ class HomeSettingsService
                     )
                 }
 
+                is HomeRowConfig.AvranaRequestedAvailable -> {
+                    HomeRowConfigDisplay(id, ResStringProvider(R.string.avrana_requested_available), config)
+                }
+
+                is HomeRowConfig.AvranaBecauseYouWatched -> {
+                    HomeRowConfigDisplay(id, ResStringProvider(R.string.avrana_because_you_watched_empty), config)
+                }
+
+                is HomeRowConfig.AvranaNewForYou -> {
+                    HomeRowConfigDisplay(id, ResStringProvider(R.string.avrana_new_for_you), config)
+                }
+
                 is HomeRowConfig.CustomEndpoint -> {
                     HomeRowConfigDisplay(
                         id = id,
@@ -603,6 +698,7 @@ class HomeSettingsService
 
         companion object {
             const val CUSTOM_PREF_ID = "home_settings"
+            const val AVRANA_RAILS_KEY = "avrana_rails_v1"
 
             @OptIn(ExperimentalSerializationApi::class)
             val jsonParser =
@@ -670,6 +766,9 @@ class UnsupportedHomeSettingsVersionException(
 fun getRecentlyAddedTitle(name: String?): StringProvider =
     name?.let { ResArgStringProvider(R.string.recently_added_in, it) }
         ?: ResStringProvider(R.string.recently_added)
+
+/** Avrana: default row look for new home pages. */
+private val avranaDefaultPreset get() = com.github.damontecres.wholphin.ui.main.settings.HomeRowPresets.SeriesThumbs
 
 fun viewOptionsForCollectionType(collectionType: CollectionType?): HomeRowViewOptions =
     when (collectionType) {

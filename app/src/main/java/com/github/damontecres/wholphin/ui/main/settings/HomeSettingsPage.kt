@@ -160,6 +160,9 @@ fun HomeSettingsPage(
                                             MetaRowType.CONTINUE_WATCHING,
                                             MetaRowType.NEXT_UP,
                                             MetaRowType.COMBINED_CONTINUE_WATCHING,
+                                            MetaRowType.AVRANA_NEW_FOR_YOU,
+                                            MetaRowType.AVRANA_REQUESTED_AVAILABLE,
+                                            MetaRowType.AVRANA_BECAUSE_YOU_WATCHED,
                                             -> {
                                                 addRow { viewModel.addRow(it) }
                                             }

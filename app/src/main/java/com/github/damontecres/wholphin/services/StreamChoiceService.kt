@@ -339,6 +339,10 @@ class StreamChoiceService
                     candidates
                         .sortedWith(
                             compareByDescending<MediaStream> { it.isExternal }
+                                // Avrana: like Bazarr's English (SRT) profile, prefer text subtitles over image ones
+                                // (PGS/VobSub) and regular over SDH/hearing-impaired.
+                                .thenByDescending { it.isTextSubtitleStream }
+                                .thenByDescending { it.isHearingImpaired != true }
                                 .thenByDescending { it.isDefault }
                                 .thenByDescending {
                                     !it.isForced && it.language.equals(subtitleLanguage, true)

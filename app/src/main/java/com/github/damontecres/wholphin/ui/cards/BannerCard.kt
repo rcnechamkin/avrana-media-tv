@@ -65,8 +65,19 @@ fun BannerCard(
     imageContentScale: ContentScale = ContentScale.FillBounds,
     useSeriesForPrimary: Boolean = true,
     numberOfVersions: Int = 0,
+    episodeImageOnFocus: Boolean = false,
 ) {
     val prefs = LocalInterfaceCustomization.current
+    // Avrana: an episode shown with its series art switches to the episode's own still while focused.
+    val source = interactionSource ?: remember { MutableInteractionSource() }
+    val cardFocused by source.collectIsFocusedAsState()
+    val swapToEpisode =
+        episodeImageOnFocus &&
+            cardFocused &&
+            item?.type == BaseItemKind.EPISODE &&
+            (useSeriesForPrimary || imageType != ImageType.PRIMARY)
+    val effectiveImageType = if (swapToEpisode) ImageType.PRIMARY else imageType
+    val effectiveUseSeries = if (swapToEpisode) false else useSeriesForPrimary
     val imageUrlService = LocalImageUrlService.current
     val density = LocalDensity.current
     val fillHeight =
@@ -80,15 +91,15 @@ fun BannerCard(
             }
         }
     val imageUrl =
-        remember(item, fillHeight, imageType, useSeriesForPrimary) {
+        remember(item, fillHeight, effectiveImageType, effectiveUseSeries) {
             if (item != null) {
                 item.imageUrlOverride
                     ?: imageUrlService.getItemImageUrl(
                         item,
-                        imageType,
+                        effectiveImageType,
                         fillWidth = null,
                         fillHeight = fillHeight,
-                        useSeriesForPrimary = useSeriesForPrimary,
+                        useSeriesForPrimary = effectiveUseSeries,
                     )
             } else {
                 null
@@ -106,7 +117,7 @@ fun BannerCard(
         modifier = modifier.size(cardHeight * aspectRatio, cardHeight),
         onClick = { currentOnClick() },
         onLongClick = { currentOnLongClick() },
-        interactionSource = interactionSource,
+        interactionSource = source,
         colors =
             CardDefaults.colors(
 //                containerColor = Color.Transparent,
@@ -248,6 +259,7 @@ fun BannerCardWithTitle(
     imageContentScale: ContentScale = ContentScale.FillBounds,
     useSeriesForPrimary: Boolean = item?.useSeriesForPrimary ?: true,
     numberOfVersions: Int = 0,
+    episodeImageOnFocus: Boolean = false,
 ) {
     val focused by interactionSource.collectIsFocusedAsState()
     val focusedAfterDelay by rememberFocusedAfterDelay(interactionSource)
@@ -275,6 +287,7 @@ fun BannerCardWithTitle(
             imageContentScale = imageContentScale,
             useSeriesForPrimary = useSeriesForPrimary,
             numberOfVersions = numberOfVersions,
+            episodeImageOnFocus = episodeImageOnFocus,
         )
         SlidingCardText(focused) {
             Text(

@@ -38,6 +38,9 @@ fun HomeSettingsAddRow(
                     MetaRowType.CONTINUE_WATCHING,
                     MetaRowType.NEXT_UP,
                     MetaRowType.COMBINED_CONTINUE_WATCHING,
+                    MetaRowType.AVRANA_NEW_FOR_YOU,
+                    MetaRowType.AVRANA_REQUESTED_AVAILABLE,
+                    MetaRowType.AVRANA_BECAUSE_YOU_WATCHED,
                 ),
             ) { index, type ->
                 HomeSettingsListItem(
@@ -97,6 +100,9 @@ enum class MetaRowType(
     CONTINUE_WATCHING(R.string.continue_watching),
     NEXT_UP(R.string.next_up),
     COMBINED_CONTINUE_WATCHING(R.string.combine_continue_next),
+    AVRANA_NEW_FOR_YOU(R.string.avrana_new_for_you),
+    AVRANA_REQUESTED_AVAILABLE(R.string.avrana_requested_available),
+    AVRANA_BECAUSE_YOU_WATCHED(R.string.avrana_because_you_watched_empty),
     FAVORITES(R.string.favorites),
     DISCOVER(R.string.discover),
     COLLECTION(R.string.collection),

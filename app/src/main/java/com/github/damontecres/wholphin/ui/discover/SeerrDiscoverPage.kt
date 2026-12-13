@@ -117,7 +117,7 @@ class SeerrDiscoverViewModel
                 this.copy(
                     upcomingMovies =
                         DiscoverRowData(
-                            ResStringProvider(R.string.upcoming_movies),
+                            ResStringProvider(R.string.avrana_coming_soon_films),
                             it,
                             DiscoverRequestType.UPCOMING_MOVIES,
                         ),
@@ -127,7 +127,7 @@ class SeerrDiscoverViewModel
                 this.copy(
                     upcomingTv =
                         DiscoverRowData(
-                            ResStringProvider(R.string.upcoming_tv),
+                            ResStringProvider(R.string.avrana_coming_soon_shows),
                             it,
                             DiscoverRequestType.UPCOMING_TV,
                         ),

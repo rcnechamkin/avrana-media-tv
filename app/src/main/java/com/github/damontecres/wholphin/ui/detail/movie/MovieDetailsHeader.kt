@@ -76,6 +76,7 @@ fun MovieDetailsHeader(
             VideoStreamDetails(
                 chosenStreams = chosenStreams,
                 numberOfVersions = movie.data.mediaSourceCount ?: 0,
+                imax = dto.tags.orEmpty().any { it.equals("IMAX", ignoreCase = true) },
                 modifier =
                     Modifier.padding(
                         start = HeaderUtils.startPadding,

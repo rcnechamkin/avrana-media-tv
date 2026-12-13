@@ -685,6 +685,7 @@ fun HomePageCardContent(
                     modifier = modifier,
                     cardHeight = viewOptions.heightDp.dp,
                     useSeriesForPrimary = viewOptions.useSeries,
+                    episodeImageOnFocus = true,
                 )
             } else {
                 BannerCard(
@@ -706,6 +707,7 @@ fun HomePageCardContent(
                     interactionSource = null,
                     cardHeight = viewOptions.heightDp.dp,
                     useSeriesForPrimary = viewOptions.useSeries,
+                    episodeImageOnFocus = true,
                 )
             }
         }

@@ -78,6 +78,7 @@ class HomeDataService
         private val latestNextUpService: LatestNextUpService,
         private val imageUrlService: ImageUrlService,
         private val suggestionService: SuggestionService,
+        private val avranaRailsService: AvranaRailsService,
     ) {
         /**
          * Fetch the data from the server for a given [HomeRowConfig]
@@ -625,6 +626,38 @@ class HomeDataService
                     }
                 }
 
+                is HomeRowConfig.AvranaRequestedAvailable -> {
+                    val title = ResStringProvider(R.string.avrana_requested_available)
+                    avranaRow(title) {
+                        Success(title, avranaRailsService.requestedAvailable(userDto.id, limit), row.viewOptions, rowType = row, showViewMore = false)
+                    }
+                }
+
+                is HomeRowConfig.AvranaBecauseYouWatched -> {
+                    val fallback = ResStringProvider(R.string.avrana_because_you_watched_empty)
+                    avranaRow(fallback) {
+                        val result = avranaRailsService.becauseYouWatched(userDto.id, limit)
+                        if (result == null) {
+                            Success(fallback, listOf(), row.viewOptions, rowType = row, showViewMore = false)
+                        } else {
+                            Success(
+                                ResArgStringProvider(R.string.avrana_because_you_watched, result.first),
+                                result.second,
+                                row.viewOptions,
+                                rowType = row,
+                                showViewMore = false,
+                            )
+                        }
+                    }
+                }
+
+                is HomeRowConfig.AvranaNewForYou -> {
+                    val title = ResStringProvider(R.string.avrana_new_for_you)
+                    avranaRow(title) {
+                        Success(title, avranaRailsService.newForYou(userDto.id, limit), row.viewOptions, rowType = row, showViewMore = false)
+                    }
+                }
+
                 is HomeRowConfig.CustomEndpoint -> {
                     val title = StringStringProvider(row.title)
                     try {
@@ -637,6 +670,20 @@ class HomeDataService
                         HomeRowLoadingState.Error(title, exception = ex)
                     }
                 }
+            }
+
+        /** Avrana rails never break the home page: a failure shows as that row's error only. */
+        private suspend fun avranaRow(
+            title: com.github.damontecres.wholphin.ui.util.StringProvider,
+            block: suspend () -> HomeRowLoadingState,
+        ): HomeRowLoadingState =
+            try {
+                block()
+            } catch (ex: kotlinx.coroutines.CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Timber.w(ex, "Avrana rail failed")
+                Success(title, listOf(), com.github.damontecres.wholphin.data.model.HomeRowViewOptions())
             }
 
         private suspend fun fetchCustomEndpointItems(row: HomeRowConfig.CustomEndpoint): List<BaseItemDto> {

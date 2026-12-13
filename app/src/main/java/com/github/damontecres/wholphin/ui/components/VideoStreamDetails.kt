@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
@@ -51,6 +52,7 @@ fun VideoStreamDetails(
     chosenStreams: ChosenStreams?,
     numberOfVersions: Int,
     modifier: Modifier = Modifier,
+    imax: Boolean = false,
 ) = VideoStreamDetails(
     chosenStreams?.source,
     chosenStreams?.videoStream,
@@ -58,6 +60,7 @@ fun VideoStreamDetails(
     chosenStreams?.subtitleStream?.stream,
     numberOfVersions,
     modifier,
+    imax,
 )
 
 @Composable
@@ -68,12 +71,17 @@ fun VideoStreamDetails(
     subtitleStream: MediaStream?,
     numberOfVersions: Int = 0,
     modifier: Modifier = Modifier,
+    imax: Boolean = false,
 ) {
     val resources = LocalResources.current
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier,
     ) {
+        // Avrana: the file passed the IMAX framing check (Jellyfin tag "IMAX", written by avrana-imax-verify)
+        if (imax) {
+            StreamLabel(text = "IMAX", emphasized = true)
+        }
         val video =
             remember(videoStream) {
                 videoStream
@@ -170,6 +178,7 @@ fun StreamLabel(
     @StringRes icon: Int? = null,
     count: Int = 0,
     disabled: Boolean = false,
+    emphasized: Boolean = false,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -177,16 +186,21 @@ fun StreamLabel(
         modifier =
             modifier
                 .background(
-                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .5f),
+                    if (emphasized) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer.copy(alpha = .5f)
+                    },
 //                    MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(4.dp),
                 ).padding(vertical = 4.dp, horizontal = 6.dp),
     ) {
         ProvideTextStyle(
             TextStyle(
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (emphasized) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = if (emphasized) FontWeight.ExtraBold else FontWeight.SemiBold,
+                letterSpacing = if (emphasized) 1.sp else TextUnit.Unspecified,
             ),
         ) {
             if (icon != null) {

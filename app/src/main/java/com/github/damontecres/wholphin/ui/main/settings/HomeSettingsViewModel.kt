@@ -274,6 +274,26 @@ class HomeSettingsViewModel
                             )
                         }
 
+                        MetaRowType.AVRANA_NEW_FOR_YOU -> {
+                            HomeRowConfigDisplay(id, ResStringProvider(R.string.avrana_new_for_you), HomeRowConfig.AvranaNewForYou())
+                        }
+
+                        MetaRowType.AVRANA_REQUESTED_AVAILABLE -> {
+                            HomeRowConfigDisplay(
+                                id,
+                                ResStringProvider(R.string.avrana_requested_available),
+                                HomeRowConfig.AvranaRequestedAvailable(),
+                            )
+                        }
+
+                        MetaRowType.AVRANA_BECAUSE_YOU_WATCHED -> {
+                            HomeRowConfigDisplay(
+                                id,
+                                ResStringProvider(R.string.avrana_because_you_watched_empty),
+                                HomeRowConfig.AvranaBecauseYouWatched(),
+                            )
+                        }
+
                         MetaRowType.FAVORITES,
                         MetaRowType.COLLECTION,
                         MetaRowType.PLAYLIST,
@@ -791,7 +811,11 @@ class HomeSettingsViewModel
                                     it.config.updateViewOptions(preset.liveTv)
                                 }
 
-                                is HomeRowConfig.CustomEndpoint -> {
+                                is HomeRowConfig.CustomEndpoint,
+                                is HomeRowConfig.AvranaRequestedAvailable,
+                                is HomeRowConfig.AvranaBecauseYouWatched,
+                                is HomeRowConfig.AvranaNewForYou,
+                                -> {
                                     it.config
                                 }
                             }
