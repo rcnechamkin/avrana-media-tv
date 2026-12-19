@@ -82,6 +82,11 @@ configure<ApplicationExtension> {
         testInstrumentationRunner = "com.github.damontecres.wholphin.test.WholphinTestRunner"
 
         buildConfigField("long", "BUILD_TIME", System.currentTimeMillis().toString())
+        buildConfigField("String", "RELEASES_API", "\"https://api.github.com/repos/damontecres/Wholphin/releases\"")
+        buildConfigField("String", "UPDATE_ASSET_NAME", "\"Wholphin\"")
+        buildConfigField("String", "PRESET_SERVER_URL", "\"\"")
+        buildConfigField("String", "PRESET_SERVER_NAME", "\"\"")
+        buildConfigField("boolean", "UPDATE_PROMPT", "false")
     }
 
     signingConfigs {
@@ -164,12 +169,24 @@ configure<ApplicationExtension> {
             setFeatureFlag(featureUpdate, false)
             setFeatureFlag(featureDiscover, false)
         }
-        // Avrana Media TV: branding only (app/src/avrana), no self-updater, Seerr kept
+        // Avrana Media TV: branding (app/src/avrana), own version (avrana/VERSION),
+        // self-updates from rcnechamkin/avrana-media-tv GitHub releases, Seerr kept
         create("avrana") {
             dimension = "version"
             applicationId = "net.avrana.media.tv"
+            val avranaVersion = rootProject.file("avrana/VERSION").readText().trim()
+            val (vMajor, vMinor, vPatch) = avranaVersion.split(".").map { it.toInt() }
+            versionName = avranaVersion
+            // Above every upstream-derived code the app has shipped with (63 so far)
+            versionCode = 1000 + vMajor * 10000 + vMinor * 100 + vPatch
             manifestPlaceholders += mapOf(featureLeanback to true)
-            setFeatureFlag(featureUpdate, false)
+            buildConfigField("String", "RELEASES_API", "\"https://api.github.com/repos/rcnechamkin/avrana-media-tv/releases\"")
+            buildConfigField("String", "UPDATE_ASSET_NAME", "\"AvranaMediaTV\"")
+            buildConfigField("String", "PRESET_SERVER_URL", "\"https://watch.avrana.net\"")
+            buildConfigField("String", "PRESET_SERVER_NAME", "\"Avrana Media\"")
+            // Ask "Install / Later" at app start instead of a passing toast
+            buildConfigField("boolean", "UPDATE_PROMPT", "true")
+            setFeatureFlag(featureUpdate, true)
             setFeatureFlag(featureDiscover, true)
         }
     }

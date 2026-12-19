@@ -264,6 +264,21 @@ class SwitchServerViewModel
         }
 
         fun discoverServers() {
+            // Avrana build: offer the home server first, so people outside the house
+            // only have to pick it and sign in
+            val presetUrl = com.github.damontecres.wholphin.BuildConfig.PRESET_SERVER_URL
+            if (presetUrl.isNotBlank()) {
+                val preset =
+                    JellyfinServer(
+                        java.util.UUID.nameUUIDFromBytes(presetUrl.toByteArray()),
+                        com.github.damontecres.wholphin.BuildConfig.PRESET_SERVER_NAME,
+                        presetUrl,
+                        null,
+                    )
+                _state.update { st ->
+                    st.copy(discoveredServers = (listOf(preset) + st.discoveredServers).distinctBy { it.url.lowercase().trim() })
+                }
+            }
             viewModelScope.launchIO {
                 jellyfin.discovery.discoverLocalServers().collect { server ->
                     val jellyfinServer =

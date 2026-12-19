@@ -18,6 +18,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -276,6 +277,23 @@ class MainActivity : AppCompatActivity() {
                                             screensaverService = screensaverService,
                                             modifier = Modifier.fillMaxSize(),
                                         )
+                                        val pendingUpdate by updateChecker.updatePrompt.collectAsState()
+                                        pendingUpdate?.let { release ->
+                                            // Never interrupt playback; the next app start asks again
+                                            if (!navigationManager.backStack.lastOrNull().isPlayback) {
+                                                com.github.damontecres.wholphin.ui.components.ConfirmDialog(
+                                                    title = stringResource(R.string.update_available),
+                                                    body = "Version ${release.version} is ready. Install it now?",
+                                                    onCancel = { updateChecker.updatePrompt.value = null },
+                                                    onConfirm = {
+                                                        updateChecker.updatePrompt.value = null
+                                                        navigationManager.navigateTo(Destination.UpdateApp)
+                                                    },
+                                                    cancelStringRes = R.string.avrana_update_later,
+                                                    confirmStringRes = R.string.install_update,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

@@ -72,3 +72,11 @@ Conflicts can only occur in `app/build.gradle.kts` (the flavor block) or `Wholph
 After merging, check that upstream hasn't added new launcher art or `Wholphin` user-facing strings
 (`git diff vOLD vX.Y.Z --stat -- app/src/main/res/mipmap-* app/src/main/res/values/strings.xml`), rebuild, and
 bump the release name. Keep the same signing key, or Android will refuse to update the installed app.
+
+
+## Releases and updates (from v0.4.0)
+
+- Version lives in `avrana/VERSION` (e.g. `0.4.0`). versionCode = 1000 + major*10000 + minor*100 + patch, so it always beats the old upstream-derived codes (63). Bump VERSION for every release, or the TV refuses the update.
+- The app's updater reads `https://api.github.com/repos/rcnechamkin/avrana-media-tv/releases/latest`. The release **name** must be `vX.Y.Z`, and its assets must be named `AvranaMediaTV-release-<abi>.apk` (armeabi-v7a, arm64-v8a, x86, x86_64) plus `AvranaMediaTV-release.apk` (universal).
+- Every APK must be signed with the same key (`avrana-media-tv-dev.jks`, backup on avrana at `~/backups/signing/`). A different key means every user has to uninstall and reinstall.
+- People install with the steps in INSTALL.md.

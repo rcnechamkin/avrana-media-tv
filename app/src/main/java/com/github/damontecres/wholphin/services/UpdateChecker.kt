@@ -57,8 +57,24 @@ class UpdateChecker
         @param:StandardOkHttpClient private val okHttpClient: OkHttpClient,
     ) {
         companion object {
-            const val ASSET_NAME = "Wholphin"
-            const val APK_NAME = "$ASSET_NAME.apk"
+            val ASSET_NAME = BuildConfig.UPDATE_ASSET_NAME
+            val APK_NAME = "$ASSET_NAME.apk"
+
+            /** Default "latest release" URL for this build flavor */
+            val DEFAULT_UPDATE_URL = "${BuildConfig.RELEASES_API}/latest"
+
+            /**
+             * The update URL to use. A URL saved before this build pointed the updater
+             * somewhere else (the upstream Wholphin repo) is replaced with this flavor's default.
+             */
+            fun effectiveUpdateUrl(saved: String?): String =
+                if (saved.isNullOrBlank() || (BuildConfig.RELEASES_API != UPSTREAM_RELEASES_API && saved.startsWith(UPSTREAM_RELEASES_API))) {
+                    DEFAULT_UPDATE_URL
+                } else {
+                    saved
+                }
+
+            private const val UPSTREAM_RELEASES_API = "https://api.github.com/repos/damontecres/Wholphin/releases"
 
             private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 
@@ -66,6 +82,9 @@ class UpdateChecker
 
             val ACTIVE = BuildConfig.UPDATING_ENABLED
         }
+
+        /** A release to ask about at app start (UPDATE_PROMPT builds); cleared once answered */
+        val updatePrompt = kotlinx.coroutines.flow.MutableStateFlow<Release?>(null)
 
         /**
          * If the app hasn't recently checked, check for any updates and if there is one, show a toast message
@@ -100,6 +119,8 @@ class UpdateChecker
                     Timber.i(
                         "Skipping update notification, threshold is $lastUpdateCheckThreshold",
                     )
+                } else if (BuildConfig.UPDATE_PROMPT) {
+                    updatePrompt.value = latestRelease
                 } else {
                     showToast(
                         context,
@@ -129,7 +150,7 @@ class UpdateChecker
 
         suspend fun getRelease(version: Version): Release? {
             val url =
-                "https://api.github.com/repos/damontecres/Wholphin/releases/tags/v${version.major}.${version.minor}.${version.patch}"
+                "${BuildConfig.RELEASES_API}/tags/v${version.major}.${version.minor}.${version.patch}"
             return withContext(WholphinDispatchers.IO) {
                 val request =
                     Request
@@ -149,7 +170,7 @@ class UpdateChecker
                 val request =
                     Request
                         .Builder()
-                        .url(updateUrl)
+                        .url(effectiveUpdateUrl(updateUrl))
                         .get()
                         .build()
                 getRelease(request)
