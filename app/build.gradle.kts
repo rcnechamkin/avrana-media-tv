@@ -87,6 +87,7 @@ configure<ApplicationExtension> {
         buildConfigField("String", "PRESET_SERVER_URL", "\"\"")
         buildConfigField("String", "PRESET_SERVER_NAME", "\"\"")
         buildConfigField("boolean", "UPDATE_PROMPT", "false")
+        buildConfigField("String", "RELEASE_TAG_PREFIX", "\"v\"")
     }
 
     signingConfigs {
@@ -186,6 +187,8 @@ configure<ApplicationExtension> {
             buildConfigField("String", "PRESET_SERVER_NAME", "\"Avrana Media\"")
             // Ask "Install / Later" at app start instead of a passing toast
             buildConfigField("boolean", "UPDATE_PROMPT", "true")
+            // The fork also carries upstream's vX.Y.Z tags, so Avrana releases are tagged avrana-vX.Y.Z
+            buildConfigField("String", "RELEASE_TAG_PREFIX", "\"avrana-v\"")
             setFeatureFlag(featureUpdate, true)
             setFeatureFlag(featureDiscover, true)
         }

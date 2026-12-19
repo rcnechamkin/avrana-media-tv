@@ -150,7 +150,7 @@ class UpdateChecker
 
         suspend fun getRelease(version: Version): Release? {
             val url =
-                "${BuildConfig.RELEASES_API}/tags/v${version.major}.${version.minor}.${version.patch}"
+                "${BuildConfig.RELEASES_API}/tags/${BuildConfig.RELEASE_TAG_PREFIX}${version.major}.${version.minor}.${version.patch}"
             return withContext(WholphinDispatchers.IO) {
                 val request =
                     Request
