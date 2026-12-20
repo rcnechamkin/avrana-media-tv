@@ -278,6 +278,23 @@ class MainActivity : AppCompatActivity() {
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                         val pendingUpdate by updateChecker.updatePrompt.collectAsState()
+                                        // Shown over whatever screen is up, so it also works before sign-in
+                                        // (the setup screens don't use the main navigation back stack)
+                                        var showInstallUpdate by remember { mutableStateOf(false) }
+                                        if (showInstallUpdate) {
+                                            androidx.activity.compose.BackHandler { showInstallUpdate = false }
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxSize()
+                                                        .background(MaterialTheme.colorScheme.background),
+                                            ) {
+                                                com.github.damontecres.wholphin.ui.setup.InstallUpdatePage(
+                                                    userPreferences,
+                                                    Modifier.fillMaxSize(),
+                                                )
+                                            }
+                                        }
                                         pendingUpdate?.let { release ->
                                             // Never interrupt playback; the next app start asks again
                                             if (!navigationManager.backStack.lastOrNull().isPlayback) {
@@ -287,7 +304,7 @@ class MainActivity : AppCompatActivity() {
                                                     onCancel = { updateChecker.updatePrompt.value = null },
                                                     onConfirm = {
                                                         updateChecker.updatePrompt.value = null
-                                                        navigationManager.navigateTo(Destination.UpdateApp)
+                                                        showInstallUpdate = true
                                                     },
                                                     cancelStringRes = R.string.avrana_update_later,
                                                     confirmStringRes = R.string.install_update,
