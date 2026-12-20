@@ -269,7 +269,11 @@ class MainActivity : AppCompatActivity() {
                                     appThemeColors = appPreferences.interfacePreferences.appThemeColors,
                                 ) {
                                     ProvideLocalClock {
-                                        MainContent(
+                                        // Install-update screen shown over everything (also before sign-in).
+                                        // The normal screens are not composed meanwhile, so the remote's focus
+                                        // can only land on the installer's buttons.
+                                        var showInstallUpdate by remember { mutableStateOf(false) }
+                                        if (!showInstallUpdate) MainContent(
                                             backStack = setupNavigationManager.backStack,
                                             navigationManager = navigationManager,
                                             userPreferences = userPreferences,
@@ -278,9 +282,6 @@ class MainActivity : AppCompatActivity() {
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                         val pendingUpdate by updateChecker.updatePrompt.collectAsState()
-                                        // Shown over whatever screen is up, so it also works before sign-in
-                                        // (the setup screens don't use the main navigation back stack)
-                                        var showInstallUpdate by remember { mutableStateOf(false) }
                                         if (showInstallUpdate) {
                                             androidx.activity.compose.BackHandler { showInstallUpdate = false }
                                             Box(
