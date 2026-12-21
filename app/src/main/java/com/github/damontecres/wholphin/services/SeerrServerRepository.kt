@@ -61,8 +61,15 @@ class SeerrServerRepository
             connection.map { it.connection is SeerrConnectionStatus.Success && seerrApi.active }
 
         fun clear() {
-            _connection.update { SeerrState() }
+            _connection.update { SeerrState(signInPending = it.signInPending) }
             seerrApi.update("", null)
+        }
+
+        /**
+         * Set whether the sign-in for a newly switched to user is still running
+         */
+        fun setSignInPending(pending: Boolean) {
+            _connection.update { it.copy(signInPending = pending) }
         }
 
         fun error(
@@ -295,7 +302,12 @@ typealias SeerrUserConfig = User
 data class SeerrState(
     val connection: SeerrConnectionStatus = SeerrConnectionStatus.NotConfigured,
     val pluginProvided: Boolean = false,
-)
+    val signInPending: Boolean = false,
+) {
+    /** Whether [connection] is final, ie no sign-in is running that could still change it to a success */
+    val signInSettled: Boolean
+        get() = !signInPending || connection is SeerrConnectionStatus.Success
+}
 
 sealed interface SeerrConnectionStatus {
     data object NotConfigured : SeerrConnectionStatus

@@ -51,7 +51,7 @@ class AvranaRailsService
             limit: Int,
         ): List<BaseItem> {
             // The Seerr sign-in runs at app start alongside the home page; give it a moment.
-            withTimeoutOrNull(10_000) { seerrServerRepository.active.first { it } } ?: return emptyList()
+            if (!awaitSeerrSignIn(seerrServerRepository.connection, 10_000)) return emptyList()
             val seerrUserId =
                 withTimeoutOrNull(5_000) { seerrServerRepository.currentUserId.filterNotNull().first() }
                     ?: return emptyList()

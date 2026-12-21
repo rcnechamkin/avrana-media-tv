@@ -48,6 +48,7 @@ class UserSwitchListener
                     }.collectLatest { user ->
                         Timber.d("UserSwitch: %s", user?.id)
                         seerrServerRepository.clear()
+                        seerrServerRepository.setSignInPending(user != null && BuildConfig.DISCOVER_ENABLED)
                         homeSettingsService.currentSettings.update { HomePageResolvedSettings.EMPTY }
                         if (user != null) {
                             switchUser(user)
@@ -139,7 +140,7 @@ class UserSwitchListener
                                         }
                                     }
                                 }
-                        }
+                        }.invokeOnCompletion { seerrServerRepository.setSignInPending(false) }
                     }
                 }
             }
