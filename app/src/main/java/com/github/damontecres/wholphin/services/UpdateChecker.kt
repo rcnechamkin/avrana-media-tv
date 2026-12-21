@@ -24,11 +24,11 @@ import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.Version
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -38,6 +38,7 @@ import okhttp3.Request
 import okhttp3.Response
 import timber.log.Timber
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Date
@@ -112,21 +113,27 @@ class UpdateChecker
             val latestRelease = getLatestRelease(updateUrl)
             if (latestRelease != null && latestRelease.version.isGreaterThan(installedVersion)) {
                 Timber.v("Update available $installedVersion => ${latestRelease.version}")
-                pref.edit {
-                    putLong(context.getString(R.string.pref_key_update_last_check), now.time)
-                }
-                if (lastUpdateCheckThreshold >= timeSince) {
+                if (latestRelease.downloadUrl == null) {
+                    // Such as while the release's files are still being uploaded
+                    Timber.w("Skipping update notification, no apk for this device in the release")
+                } else if (!shouldNotifyUpdate(timeSince, lastUpdateCheckThreshold)) {
                     Timber.i(
                         "Skipping update notification, threshold is $lastUpdateCheckThreshold",
                     )
-                } else if (BuildConfig.UPDATE_PROMPT) {
-                    updatePrompt.value = latestRelease
                 } else {
-                    showToast(
-                        context,
-                        "Update available: $installedVersion => ${latestRelease.version}!",
-                        Toast.LENGTH_LONG,
-                    )
+                    // Only when notifying, or else frequent app starts would postpone the notification forever
+                    pref.edit {
+                        putLong(context.getString(R.string.pref_key_update_last_check), now.time)
+                    }
+                    if (BuildConfig.UPDATE_PROMPT) {
+                        updatePrompt.value = latestRelease
+                    } else {
+                        showToast(
+                            context,
+                            "Update available: $installedVersion => ${latestRelease.version}!",
+                            Toast.LENGTH_LONG,
+                        )
+                    }
                 }
             } else {
                 Timber.v("No update available for $installedVersion")
@@ -185,10 +192,14 @@ class UpdateChecker
                     val publishedAt =
                         result.jsonObject["published_at"]?.jsonPrimitive?.contentOrNull
                     val body = result.jsonObject["body"]?.jsonPrimitive?.contentOrNull
-                    val downloadUrl =
+                    val asset =
                         result.jsonObject["assets"]
                             ?.jsonArray
-                            ?.let { assets -> getDownloadUrl(assets, BuildConfig.DEBUG) }
+                            ?.let { assets ->
+                                selectReleaseAsset(assets, BuildConfig.DEBUG, Build.SUPPORTED_ABIS.toList(), ASSET_NAME)
+                            }
+                    val downloadUrl = asset?.get("browser_download_url")?.jsonPrimitive?.contentOrNull
+                    val sha256 = parseSha256Digest(asset?.get("digest")?.jsonPrimitive?.contentOrNull)
                     Timber.v("version=$version, downloadUrl=$downloadUrl")
                     if (version != null) {
                         val notes =
@@ -201,7 +212,7 @@ class UpdateChecker
                             } else {
                                 emptyList()
                             }
-                        return@use Release(version, downloadUrl, publishedAt, body, notes)
+                        return@use Release(version, downloadUrl, publishedAt, body, notes, sha256)
                     } else {
                         Timber.w("Update version parsing failed. name=$name")
                     }
@@ -229,6 +240,9 @@ class UpdateChecker
                         .get()
                         .build()
                 okHttpClient.newCall(request).execute().use {
+                    if (isTransportDowngrade(request.url.isHttps, it.request.url.isHttps)) {
+                        throw IOException("The update download was redirected to a server without https")
+                    }
                     if (it.isSuccessful) {
                         Timber.v("Request successful for ${release.downloadUrl}")
                         callback.contentLength(it.body.contentLength())
@@ -251,7 +265,7 @@ class UpdateChecker
                             if (uri != null) {
                                 it.body.byteStream().use { input ->
                                     resolver.openOutputStream(uri).use { output ->
-                                        copyTo(input, output!!, callback = callback)
+                                        copyOrCleanup(input, output!!, release.sha256, callback)
                                     }
                                 }
 
@@ -262,7 +276,7 @@ class UpdateChecker
                             } else {
                                 Timber.e("Resolver URI is null, trying fallback")
 //                                showToast(context, "Unable to download the apk")
-                                val targetFile = fallbackDownload(it, callback)
+                                val targetFile = fallbackDownload(it, release.sha256, callback)
                                 val intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
                                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                                 intent.data =
@@ -274,7 +288,7 @@ class UpdateChecker
                                 context.startActivity(intent)
                             }
                         } else {
-                            val targetFile = fallbackDownload(it, callback)
+                            val targetFile = fallbackDownload(it, release.sha256, callback)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                                 val intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
                                 intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -300,8 +314,24 @@ class UpdateChecker
             }
         }
 
+        private suspend fun copyOrCleanup(
+            input: InputStream,
+            output: OutputStream,
+            expectedSha256: String?,
+            callback: DownloadCallback,
+        ) {
+            try {
+                copyVerified(input, output, expectedSha256, callback)
+            } catch (ex: Exception) {
+                // Canceled, interrupted or damaged: don't leave the partial apk on the device
+                cleanup()
+                throw ex
+            }
+        }
+
         private suspend fun fallbackDownload(
             response: Response,
+            expectedSha256: String?,
             callback: DownloadCallback,
         ): File {
             val downloadDir =
@@ -310,7 +340,7 @@ class UpdateChecker
             val targetFile = File(downloadDir, APK_NAME)
             targetFile.outputStream().use { output ->
                 response.body.byteStream().use { input ->
-                    copyTo(input, output, callback = callback)
+                    copyOrCleanup(input, output, expectedSha256, callback)
                 }
             }
             return targetFile
@@ -383,6 +413,7 @@ data class Release(
     val publishedAt: String?,
     val body: String?,
     val notes: List<String>,
+    val sha256: String? = null,
 ) {
     val content =
         "# ${version}\n" +
@@ -414,6 +445,7 @@ suspend fun copyTo(
         val buffer = ByteArray(bufferSize)
         var bytes = input.read(buffer)
         while (bytes >= 0) {
+            ensureActive()
             out.write(buffer, 0, bytes)
             bytesCopied += bytes
             callback.bytesDownloaded(bytesCopied)
@@ -426,33 +458,8 @@ fun getDownloadUrl(
     assets: JsonArray,
     debug: Boolean,
     supportedABIs: List<String> = Build.SUPPORTED_ABIS.toList(),
-): String? {
-    val abiSuffix = supportedABIs.firstOrNull().let { if (it != null) "-$it" else "" }
-    val releaseSuffix = if (debug) "-debug" else "-release"
-    val preferredNames =
-        buildList {
-            add("$ASSET_NAME${releaseSuffix}$abiSuffix.apk")
-            add("$ASSET_NAME$releaseSuffix.apk")
-            if (!debug) {
-                if (abiSuffix.isNotNullOrBlank()) {
-                    add("$ASSET_NAME$abiSuffix.apk")
-                }
-                add("$ASSET_NAME.apk")
-            }
-        }
-    var preferredAsset: JsonObject? = null
-    outer@ for (name in preferredNames) {
-        for (asset in assets) {
-            val assetName =
-                asset.jsonObject["name"]?.jsonPrimitive?.contentOrNull
-            if (name == assetName) {
-                preferredAsset = asset.jsonObject
-                break@outer
-            }
-        }
-    }
-    return preferredAsset
+): String? =
+    selectReleaseAsset(assets, debug, supportedABIs, ASSET_NAME)
         ?.get("browser_download_url")
         ?.jsonPrimitive
         ?.contentOrNull
-}
