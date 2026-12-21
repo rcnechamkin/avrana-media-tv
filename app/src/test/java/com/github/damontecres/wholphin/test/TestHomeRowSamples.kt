@@ -84,6 +84,9 @@ class TestHomeRowSamples {
                     query = listOf(KeyValueEntry("key", "value")),
                     headers = listOf(KeyValueEntry("X-Header", "1234")),
                 ),
+                HomeRowConfig.AvranaNewForYou(),
+                HomeRowConfig.AvranaRequestedAvailable(),
+                HomeRowConfig.AvranaBecauseYouWatched(),
             )
     }
 
@@ -108,6 +111,9 @@ class TestHomeRowSamples {
                 is HomeRowConfig.TvChannels -> foundTypes.add(it::class)
                 is HomeRowConfig.Studios -> foundTypes.add(it::class)
                 is HomeRowConfig.CustomEndpoint -> foundTypes.add(it::class)
+                is HomeRowConfig.AvranaNewForYou -> foundTypes.add(it::class)
+                is HomeRowConfig.AvranaRequestedAvailable -> foundTypes.add(it::class)
+                is HomeRowConfig.AvranaBecauseYouWatched -> foundTypes.add(it::class)
             }
         }
         Assert.assertEquals(HomeRowConfig::class.sealedSubclasses.size, foundTypes.size)
@@ -138,6 +144,7 @@ class TestHomeRowSamples {
                 displayPreferencesService = mockk(),
                 serverPluginApi = mockk(),
                 serverDao = mockk(),
+                keyValueService = mockk(),
             )
 
         val str = """{
