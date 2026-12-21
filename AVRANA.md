@@ -6,10 +6,10 @@ Upstream's licence, credits and open-source licence screen are unchanged.
 
 | | |
 |---|---|
-| Upstream base | `develop` at `9a63c016` (pre-release `v1.1.2-30`, Jellyfin 12 SDK, #2170); previously `v1.0.9` |
+| Upstream base | `main` at `0c2b871a` (pre-release `v1.1.2-74`, Jellyfin 12 SDK); previously `v1.0.9` |
 | Application ID | `net.avrana.media.tv` (installs alongside official Wholphin) |
 | Build variant | `avranaRelease` (flavor `avrana`) |
-| Self-updater | Off (`UPDATING_ENABLED=false`, `REQUEST_INSTALL_PACKAGES` removed) |
+| Self-updater | On, from this repository's releases (see Releases and updates) |
 | Seerr / Discover | On, as in upstream's default build |
 
 ## What differs from upstream
@@ -69,7 +69,9 @@ git merge vX.Y.Z          # a stable upstream tag, not develop (exception: v0.2 
 ```
 
 Conflicts can only occur in `app/build.gradle.kts` (the flavor block) or `WholphinApplication.kt` (two lines).
-After merging, check that upstream hasn't added new launcher art or `Wholphin` user-facing strings
+After merging, set `avrana/UPSTREAM_VERSION` to the merged upstream commit's version
+(`git describe --tags --long --match='v*' <upstream commit>`, without the `v`): it decides which upstream upgrade steps
+run on people's TVs. Then check that upstream hasn't added new launcher art or `Wholphin` user-facing strings
 (`git diff vOLD vX.Y.Z --stat -- app/src/main/res/mipmap-* app/src/main/res/values/strings.xml`), rebuild, and
 bump the release name. Keep the same signing key, or Android will refuse to update the installed app.
 

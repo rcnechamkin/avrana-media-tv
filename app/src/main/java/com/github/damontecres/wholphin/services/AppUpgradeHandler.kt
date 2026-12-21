@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.core.content.edit
 import androidx.datastore.core.DataStore
 import androidx.preference.PreferenceManager
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.data.CurrentUser
 import com.github.damontecres.wholphin.data.JellyfinServerDao
 import com.github.damontecres.wholphin.data.MostRecentServerProvider
@@ -103,18 +104,28 @@ class AppUpgradeHandler
                 } else {
                     pkgInfo.versionCode.toLong()
                 }
+            // Upgrade steps are keyed by upstream versions, which this build's own version numbers don't follow
+            val usesOwnVersions = BuildConfig.UPSTREAM_VERSION.isNotBlank()
+            val newUpstreamVersion = if (usesOwnVersions) BuildConfig.UPSTREAM_VERSION else newVersion
+            val recordedUpstreamVersion = prefs.getString(UPSTREAM_VERSION_KEY, null)
             // Store the previous and new version info
             prefs.edit(true) {
                 putString(VERSION_NAME_PREVIOUS_KEY, previousVersion)
                 putLong(VERSION_CODE_PREVIOUS_KEY, previousVersionCode)
                 putString(VERSION_NAME_CURRENT_KEY, newVersion)
                 putLong(VERSION_CODE_CURRENT_KEY, newVersionCode)
+                putString(UPSTREAM_VERSION_KEY, newUpstreamVersion)
             }
             try {
                 copySubfont(true)
                 upgradeApp(
-                    Version.fromString(previousVersion ?: "0.0.0"),
-                    Version.fromString(newVersion),
+                    previousUpstreamVersion(
+                        recordedUpstream = recordedUpstreamVersion,
+                        previousVersion = previousVersion,
+                        previousVersionCode = previousVersionCode,
+                        usesOwnVersions = usesOwnVersions,
+                    ),
+                    Version.fromString(newUpstreamVersion),
                     appPreferences,
                 )
             } catch (ex: Exception) {
@@ -152,6 +163,7 @@ class AppUpgradeHandler
             const val VERSION_CODE_PREVIOUS_KEY = "version.previous.code"
             const val VERSION_NAME_CURRENT_KEY = "version.current.name"
             const val VERSION_CODE_CURRENT_KEY = "version.current.code"
+            const val UPSTREAM_VERSION_KEY = "version.current.upstream"
         }
 
         /**

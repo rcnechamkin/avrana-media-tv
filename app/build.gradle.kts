@@ -88,6 +88,8 @@ configure<ApplicationExtension> {
         buildConfigField("String", "PRESET_SERVER_NAME", "\"\"")
         buildConfigField("boolean", "UPDATE_PROMPT", "false")
         buildConfigField("String", "RELEASE_TAG_PREFIX", "\"v\"")
+        // Only set by flavors with their own version numbers
+        buildConfigField("String", "UPSTREAM_VERSION", "\"\"")
     }
 
     signingConfigs {
@@ -189,6 +191,9 @@ configure<ApplicationExtension> {
             buildConfigField("boolean", "UPDATE_PROMPT", "true")
             // The fork also carries upstream's vX.Y.Z tags, so Avrana releases are tagged avrana-vX.Y.Z
             buildConfigField("String", "RELEASE_TAG_PREFIX", "\"avrana-v\"")
+            // App upgrade steps are keyed by upstream versions, not by avrana/VERSION
+            val upstreamVersion = rootProject.file("avrana/UPSTREAM_VERSION").readText().trim()
+            buildConfigField("String", "UPSTREAM_VERSION", "\"$upstreamVersion\"")
             setFeatureFlag(featureUpdate, true)
             setFeatureFlag(featureDiscover, true)
         }
