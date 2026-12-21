@@ -293,6 +293,7 @@ class MainActivity : AppCompatActivity() {
                                                 com.github.damontecres.wholphin.ui.setup.InstallUpdatePage(
                                                     userPreferences,
                                                     Modifier.fillMaxSize(),
+                                                    onCancel = { showInstallUpdate = false },
                                                 )
                                             }
                                         }

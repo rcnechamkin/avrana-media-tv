@@ -166,6 +166,7 @@ fun InstallUpdatePage(
     preferences: UserPreferences,
     modifier: Modifier = Modifier,
     viewModel: UpdateViewModel = hiltViewModel(),
+    onCancel: (() -> Unit)? = null,
 ) {
     OneTimeLaunchedEffect { viewModel.init() }
 
@@ -205,9 +206,7 @@ fun InstallUpdatePage(
                             viewModel.installRelease(release)
                         }
                     },
-                    onCancel = {
-                        viewModel.navigationManager.goBack()
-                    },
+                    onCancel = onCancel ?: { viewModel.navigationManager.goBack() },
                     modifier = modifier.dimAndBlur(state.downloading),
                 )
             } else {
