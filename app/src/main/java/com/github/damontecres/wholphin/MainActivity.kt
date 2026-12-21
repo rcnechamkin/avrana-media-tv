@@ -18,12 +18,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
@@ -273,14 +273,16 @@ class MainActivity : AppCompatActivity() {
                                         // The normal screens are not composed meanwhile, so the remote's focus
                                         // can only land on the installer's buttons.
                                         var showInstallUpdate by remember { mutableStateOf(false) }
-                                        if (!showInstallUpdate) MainContent(
-                                            backStack = setupNavigationManager.backStack,
-                                            navigationManager = navigationManager,
-                                            userPreferences = userPreferences,
-                                            backdropService = backdropService,
-                                            screensaverService = screensaverService,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
+                                        if (!showInstallUpdate) {
+                                            MainContent(
+                                                backStack = setupNavigationManager.backStack,
+                                                navigationManager = navigationManager,
+                                                userPreferences = userPreferences,
+                                                backdropService = backdropService,
+                                                screensaverService = screensaverService,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
                                         val pendingUpdate by updateChecker.updatePrompt.collectAsState()
                                         if (showInstallUpdate) {
                                             androidx.activity.compose.BackHandler { showInstallUpdate = false }

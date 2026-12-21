@@ -629,7 +629,13 @@ class HomeDataService
                 is HomeRowConfig.AvranaRequestedAvailable -> {
                     val title = ResStringProvider(R.string.avrana_requested_available)
                     avranaRow(title) {
-                        Success(title, avranaRailsService.requestedAvailable(userDto.id, limit), row.viewOptions, rowType = row, showViewMore = false)
+                        Success(
+                            title,
+                            avranaRailsService.requestedAvailable(userDto.id, limit),
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = false,
+                        )
                     }
                 }
 
@@ -654,7 +660,13 @@ class HomeDataService
                 is HomeRowConfig.AvranaNewForYou -> {
                     val title = ResStringProvider(R.string.avrana_new_for_you)
                     avranaRow(title) {
-                        Success(title, avranaRailsService.newForYou(userDto.id, limit), row.viewOptions, rowType = row, showViewMore = false)
+                        Success(
+                            title,
+                            avranaRailsService.newForYou(userDto.id, limit),
+                            row.viewOptions,
+                            rowType = row,
+                            showViewMore = false,
+                        )
                     }
                 }
 
@@ -683,7 +695,12 @@ class HomeDataService
                 throw ex
             } catch (ex: Exception) {
                 Timber.w(ex, "Avrana rail failed")
-                Success(title, listOf(), com.github.damontecres.wholphin.data.model.HomeRowViewOptions())
+                Success(
+                    title,
+                    listOf(),
+                    com.github.damontecres.wholphin.data.model
+                        .HomeRowViewOptions(),
+                )
             }
 
         private suspend fun fetchCustomEndpointItems(row: HomeRowConfig.CustomEndpoint): List<BaseItemDto> {

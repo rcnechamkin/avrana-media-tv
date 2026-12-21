@@ -8,14 +8,14 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import timber.log.Timber
 
 class SeerrApiClient(
@@ -84,7 +84,12 @@ class SeerrApiClient(
         val secret = initiate["secret"]?.jsonPrimitive?.content
         require(!code.isNullOrBlank() && !secret.isNullOrBlank()) { "Seerr did not return a Quick Connect code" }
         check(authorize(code)) { "Jellyfin did not approve the Quick Connect code" }
-        val body = buildString { append("{\"secret\":"); append(Json.encodeToString(secret)); append('}') }
+        val body =
+            buildString {
+                append("{\"secret\":")
+                append(Json.encodeToString(secret))
+                append('}')
+            }
         post("$base/auth/jellyfin/quickconnect/authenticate", body.toRequestBody(json))
     }
 
@@ -92,16 +97,24 @@ class SeerrApiClient(
         url: String,
         body: okhttp3.RequestBody,
     ) = withContext(Dispatchers.IO) {
-        client.newCall(Request.Builder().url(url).post(body).build()).execute().use { response ->
-            val text = response.body.string()
-            if (!response.isSuccessful) {
-                throw com.github.damontecres.wholphin.api.seerr.infrastructure.ClientException(
-                    "Seerr Quick Connect failed: HTTP ${response.code}",
-                    response.code,
-                )
+        client
+            .newCall(
+                Request
+                    .Builder()
+                    .url(url)
+                    .post(body)
+                    .build(),
+            ).execute()
+            .use { response ->
+                val text = response.body.string()
+                if (!response.isSuccessful) {
+                    throw com.github.damontecres.wholphin.api.seerr.infrastructure.ClientException(
+                        "Seerr Quick Connect failed: HTTP ${response.code}",
+                        response.code,
+                    )
+                }
+                Json.parseToJsonElement(text.ifBlank { "{}" }).jsonObject
             }
-            Json.parseToJsonElement(text.ifBlank { "{}" }).jsonObject
-        }
     }
 }
 

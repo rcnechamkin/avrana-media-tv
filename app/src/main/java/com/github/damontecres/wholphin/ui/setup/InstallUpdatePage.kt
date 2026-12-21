@@ -29,12 +29,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -311,7 +311,11 @@ fun InstallUpdatePageContent(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             // Start on the install button so one OK press updates (TV remotes have no pointer)
-            val installFocus = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+            val installFocus =
+                androidx.compose.runtime.remember {
+                    androidx.compose.ui.focus
+                        .FocusRequester()
+                }
             androidx.compose.runtime.LaunchedEffect(Unit) { runCatching { installFocus.requestFocus() } }
             TextButton(
                 stringRes = R.string.download_and_update,

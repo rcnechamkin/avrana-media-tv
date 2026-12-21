@@ -9,9 +9,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.model.api.BaseItemDto
@@ -109,8 +109,7 @@ class AvranaRailsService
                 api.libraryApi
                     .getSimilarItems(
                         GetSimilarItemsRequest(itemId = seedId, userId = userId, limit = limit * 2, fields = fields),
-                    )
-                    .content.items
+                    ).content.items
                     .filter { it.userData?.played != true }
                     .take(limit)
                     .map { BaseItem(it, true) }
@@ -158,21 +157,22 @@ class AvranaRailsService
             userId: UUID,
             since: LocalDateTime,
         ): List<BaseItemDto> {
-                val recent =
-                    api.libraryApi
-                        .getItems(
-                            userId = userId,
-                            recursive = true,
-                            includeItemTypes = listOf(BaseItemKind.MOVIE),
-                            filters = listOf(ItemFilter.IS_UNPLAYED),
-                            sortBy = listOf(ItemSortBy.DATE_CREATED),
-                            sortOrder = listOf(SortOrder.DESCENDING),
-                            limit = 60,
-                            fields = fields,
-                        ).content.items
-                        .filter { (it.dateCreated ?: LocalDateTime.MIN) >= since }
-                        .associateBy { it.id }
-                val result = if (recent.isEmpty()) {
+            val recent =
+                api.libraryApi
+                    .getItems(
+                        userId = userId,
+                        recursive = true,
+                        includeItemTypes = listOf(BaseItemKind.MOVIE),
+                        filters = listOf(ItemFilter.IS_UNPLAYED),
+                        sortBy = listOf(ItemSortBy.DATE_CREATED),
+                        sortOrder = listOf(SortOrder.DESCENDING),
+                        limit = 60,
+                        fields = fields,
+                    ).content.items
+                    .filter { (it.dateCreated ?: LocalDateTime.MIN) >= since }
+                    .associateBy { it.id }
+            val result =
+                if (recent.isEmpty()) {
                     emptyList()
                 } else {
                     val started =
@@ -208,6 +208,6 @@ class AvranaRailsService
                         .flatten()
                         .distinctBy { it.id }
                 }
-                return result
+            return result
         }
     }

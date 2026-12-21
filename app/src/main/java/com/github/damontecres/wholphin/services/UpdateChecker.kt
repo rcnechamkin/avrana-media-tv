@@ -69,7 +69,9 @@ class UpdateChecker
              * somewhere else (the upstream Wholphin repo) is replaced with this flavor's default.
              */
             fun effectiveUpdateUrl(saved: String?): String =
-                if (saved.isNullOrBlank() || (BuildConfig.RELEASES_API != UPSTREAM_RELEASES_API && saved.startsWith(UPSTREAM_RELEASES_API))) {
+                if (saved.isNullOrBlank() ||
+                    (BuildConfig.RELEASES_API != UPSTREAM_RELEASES_API && saved.startsWith(UPSTREAM_RELEASES_API))
+                ) {
                     DEFAULT_UPDATE_URL
                 } else {
                     saved
