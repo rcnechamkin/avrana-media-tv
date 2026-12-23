@@ -215,8 +215,8 @@ fun PlaybackDialog(
             val choices =
                 playbackSpeedOptions.map {
                     BottomDialogItem(
-                        data = it.toFloat(),
-                        headline = it,
+                        data = it,
+                        headline = it.toString().removeSuffix(".0") + "x",
                         supporting = null,
                     )
                 }
@@ -389,7 +389,7 @@ fun SubtitleChoiceBottomDialog(
                             Modifier
                                 .focusRequester(firstFocusRequester)
                                 .onKeyEvent {
-                                    if (focused && isUp(it) && it.type == KeyEventType.KeyDown) {
+                                    if (hasDownloadPermission && focused && isUp(it) && it.type == KeyEventType.KeyDown) {
                                         scope.launch {
                                             listState.animateScrollToItem(Int.MAX_VALUE)
                                             lastFocusRequester.tryRequestFocus()
@@ -442,36 +442,37 @@ fun SubtitleChoiceBottomDialog(
                         modifier = Modifier.focusRequester(choiceFocusRequesters[index]),
                     )
                 }
-                item {
-                    HorizontalDivider()
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val focused by interactionSource.collectIsFocusedAsState()
-                    ListItem(
-                        selected = false,
-                        enabled = hasDownloadPermission,
-                        onClick = onSelectSearch,
-                        leadingContent = {},
-                        headlineContent = {
-                            Text(
-                                text = stringResource(R.string.search_and_download),
-                            )
-                        },
-                        supportingContent = {},
-                        interactionSource = interactionSource,
-                        modifier =
-                            Modifier
-                                .focusRequester(lastFocusRequester)
-                                .onKeyEvent {
-                                    if (focused && isDown(it) && it.type == KeyEventType.KeyDown) {
-                                        scope.launch {
-                                            listState.animateScrollToItem(0)
-                                            firstFocusRequester.tryRequestFocus()
+                if (hasDownloadPermission) {
+                    item {
+                        HorizontalDivider()
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val focused by interactionSource.collectIsFocusedAsState()
+                        ListItem(
+                            selected = false,
+                            onClick = onSelectSearch,
+                            leadingContent = {},
+                            headlineContent = {
+                                Text(
+                                    text = stringResource(R.string.search_and_download),
+                                )
+                            },
+                            supportingContent = {},
+                            interactionSource = interactionSource,
+                            modifier =
+                                Modifier
+                                    .focusRequester(lastFocusRequester)
+                                    .onKeyEvent {
+                                        if (focused && isDown(it) && it.type == KeyEventType.KeyDown) {
+                                            scope.launch {
+                                                listState.animateScrollToItem(0)
+                                                firstFocusRequester.tryRequestFocus()
+                                            }
+                                            return@onKeyEvent true
                                         }
-                                        return@onKeyEvent true
-                                    }
-                                    false
-                                },
-                    )
+                                        false
+                                    },
+                        )
+                    }
                 }
             }
         }

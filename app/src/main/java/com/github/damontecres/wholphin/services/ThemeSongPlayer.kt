@@ -49,6 +49,7 @@ class ThemeSongPlayer
         private val api: ApiClient,
         @param:IoCoroutineScope private val scope: CoroutineScope,
         private val preferences: DataStore<AppPreferences>,
+        private val musicService: MusicService,
     ) {
         private val mutex = Mutex()
         private val state = MutableStateFlow(ThemeSongState())
@@ -67,6 +68,7 @@ class ThemeSongPlayer
             scope.launch {
                 mutex.withLock {
                     state.value.job?.join()
+                    if (musicService.state.value.status == NowPlayingStatus.PLAYING) return@withLock
                     val volumeLevel =
                         when (
                             preferences.data

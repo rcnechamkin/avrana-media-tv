@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
@@ -178,6 +180,9 @@ fun Controller(
             ),
     )
 
+    // While seeking, the preview picture is drawn where the title is
+    val titleAlpha by animateFloatAsState(if (seekBarFocused) 0f else 1f, label = "TitleAlpha")
+
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier,
@@ -185,9 +190,10 @@ fun Controller(
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier =
-                Modifier.offset {
-                    IntOffset(0, verticalOffset.roundToPx())
-                },
+                Modifier
+                    .offset {
+                        IntOffset(0, verticalOffset.roundToPx())
+                    }.graphicsLayer { alpha = titleAlpha },
         ) {
             title?.let {
                 Text(
@@ -240,12 +246,15 @@ fun Controller(
                         delay(1.seconds)
                     }
                 }
-                Text(
-                    text = stringResource(R.string.ends_at, endTimeStr),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier,
-                )
+                // A live stream's duration is only what is buffered, not when the program ends
+                if (!player.isCurrentMediaItemLive) {
+                    Text(
+                        text = stringResource(R.string.ends_at, endTimeStr),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier,
+                    )
+                }
             }
         }
         PlaybackControls(

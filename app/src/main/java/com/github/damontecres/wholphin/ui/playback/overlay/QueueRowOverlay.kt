@@ -23,11 +23,13 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.PlaylistItem
+import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.cards.SeasonCard
 import com.github.damontecres.wholphin.ui.components.HiddenFocusBox
 import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.playback.ControllerViewState
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import org.jellyfin.sdk.model.api.BaseItemKind
 
 @Composable
 fun QueueRowOverlay(
@@ -85,6 +87,9 @@ fun QueueRowOverlay(
                     },
                     onLongClick = {},
                     imageHeight = 140.dp,
+                    aspectRatio =
+                        item.item.aspectRatio
+                            ?: if (item.item.type == BaseItemKind.EPISODE) AspectRatios.WIDE else AspectRatios.TALL,
                     interactionSource = interactionSource,
                     modifier =
                         Modifier.ifElse(

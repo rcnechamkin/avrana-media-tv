@@ -28,6 +28,7 @@ import androidx.media3.session.MediaSession
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.size.Size
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -309,7 +310,7 @@ class PlaybackViewModel
                 preferences.appPreferences.playbackPreferences.controllerTimeoutMs
             this.forceTranscoding =
                 (destination as? Destination.Playback)?.forceTranscoding ?: false
-            val positionMs: Long
+            var positionMs: Long
             val forceTranscoding: Boolean
 
             val itemId =
@@ -380,6 +381,12 @@ class PlaybackViewModel
                     }
                 }
 
+            val d = destination
+            if (d is Destination.Playback && queriedItem.type == BaseItemKind.SERIES && !d.shuffle && positionMs == 0L) {
+                // Playing a series starts with its next episode, which may be partly watched
+                positionMs = (playlistItem as? PlaylistItem.Media)?.item?.resumeMs ?: 0L
+            }
+
             viewModelScope.launch(ExceptionHandler()) { controllerViewState.observe() }
 
             val intros =
@@ -417,7 +424,8 @@ class PlaybackViewModel
                 playNextUp()
             }
 
-            if (!isPlaylist) {
+            // Anything not playable itself, such as a series, was already turned into a playlist above
+            if (!isPlaylist && queriedItem.type.playable) {
                 val result = playlistCreator.createFrom(queriedItem)
                 if (result is PlaylistCreationResult.Success && result.playlist.items.isNotEmpty()) {
                     _state.update {
@@ -703,7 +711,7 @@ class PlaybackViewModel
                         )
                 if (response.errorCode != null) {
                     Timber.e("Error in PostedPlaybackInfo: %s", response.errorCode)
-                    _state.update { it.copy(loading = LoadingState.Error(response.errorCode?.serialName)) }
+                    _state.update { it.copy(loading = LoadingState.Error(context.getString(R.string.playback_error))) }
                     return@withContext
                 }
                 val source = response.mediaSources.firstOrNull()
@@ -1424,10 +1432,7 @@ class PlaybackViewModel
                             _state.update {
                                 it.copy(
                                     loading =
-                                        LoadingState.Error(
-                                            "Error during playback",
-                                            error,
-                                        ),
+                                        LoadingState.Error(context.getString(R.string.playback_error)),
                                 )
                             }
                         }

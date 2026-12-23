@@ -2,6 +2,7 @@
 
 package com.github.damontecres.wholphin.ui.playback.overlay
 
+import android.text.format.DateUtils
 import android.view.Gravity
 import androidx.annotation.DrawableRes
 import androidx.annotation.OptIn
@@ -305,14 +306,13 @@ fun SeekTimecodes(
             modifier = modifier,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            val resources = LocalResources.current
             val positionSec = positionMs.coerceAtLeast(0) / 1000
             val remainingSec = if (durationMs > 0 && positionMs >= 0) (durationMs - positionMs) / 1000 else null
             val positionText =
-                remember(positionSec) { resources.formatDuration(positionSec.seconds) }
+                remember(positionSec) { DateUtils.formatElapsedTime(positionSec) }
             val remainingText =
                 remember(remainingSec) {
-                    remainingSec?.let { "-${resources.formatDuration(it.seconds)}" } ?: "..."
+                    remainingSec?.let { "-${DateUtils.formatElapsedTime(it.coerceAtLeast(0))}" } ?: "..."
                 }
             CompositionLocalProvider(LocalLayoutDirection provides currentLayoutDirection) {
                 Text(

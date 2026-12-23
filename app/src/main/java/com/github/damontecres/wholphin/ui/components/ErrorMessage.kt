@@ -18,6 +18,11 @@ import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import org.jellyfin.sdk.api.client.exception.TimeoutException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import javax.inject.Inject
 
 @HiltViewModel
@@ -32,6 +37,18 @@ class ErrorViewModel
     }
 
 /**
+ * Whether this was caused by not getting an answer from the server
+ */
+internal fun Throwable?.isConnectionProblem(): Boolean =
+    generateSequence(this) { it.cause }.take(10).any {
+        it is ConnectException ||
+            it is NoRouteToHostException ||
+            it is SocketTimeoutException ||
+            it is UnknownHostException ||
+            it is TimeoutException
+    }
+
+/**
  * Displays an error message and/or exception
  */
 @Composable
@@ -41,6 +58,16 @@ fun ErrorMessage(
     modifier: Modifier = Modifier,
     viewModel: ErrorViewModel = hiltViewModel(),
 ) {
+    if (exception.isConnectionProblem()) {
+        // Nothing the viewer can report or fix in the app, so say what is wrong without the exception's text
+        Text(
+            text = stringResource(R.string.server_unreachable),
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleLarge,
+            modifier = modifier.padding(16.dp),
+        )
+        return
+    }
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier.padding(16.dp),

@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.playback.overlay
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,9 +46,8 @@ fun TrickplayPreview(
                 )
             }
         }
-        val resources = LocalResources.current
         val seekProgressSec = seekProgressMs / 1000L
-        val seekText = remember(seekProgressSec) { resources.formatDuration(seekProgressSec.seconds) }
+        val seekText = remember(seekProgressSec) { DateUtils.formatElapsedTime(seekProgressSec) }
         Text(
             text = seekText,
             color = MaterialTheme.colorScheme.onSurface,
