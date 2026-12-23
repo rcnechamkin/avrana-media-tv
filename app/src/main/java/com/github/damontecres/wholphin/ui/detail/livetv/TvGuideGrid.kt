@@ -43,6 +43,7 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.preferences.LiveTvPreferences
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.components.CircularProgress
 import com.github.damontecres.wholphin.ui.components.DialogItem
 import com.github.damontecres.wholphin.ui.components.DialogParams
@@ -276,7 +277,7 @@ fun TvGuideGrid(
                     DialogItem(
                         text = if (channel.favorite) R.string.remove_favorite else R.string.add_favorite,
                         iconStringRes = R.string.fa_heart,
-                        iconColor = if (channel.favorite) Color.Red else Color.Unspecified,
+                        iconColor = if (channel.favorite) AppColors.Favorite else Color.Unspecified,
                         dismissOnClick = true,
                     ) {
                         viewModel.toggleFavorite(index, channel)

@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -36,6 +37,25 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 
 /**
+ * The colors of a [Button], optionally with another color while it isn't focused
+ */
+@Composable
+fun defaultButtonColors(
+    containerColor: Color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
+    contentColor: Color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+): ClickableSurfaceColors =
+    ClickableSurfaceDefaults.colors(
+        containerColor = containerColor,
+        contentColor = contentColor,
+        focusedContainerColor = MaterialTheme.colorScheme.onSurface,
+        focusedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        pressedContainerColor = MaterialTheme.colorScheme.onSurface,
+        pressedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
+        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
+    )
+
+/**
  * This is a re-implementation of [androidx.tv.material3.Button] with altered sizing, padding, colors, etc
  *
  * This allows for creating smaller and fully circular Buttons.
@@ -53,16 +73,7 @@ fun Button(
             shape = CircleShape,
         ),
     colors: ClickableSurfaceColors =
-        ClickableSurfaceDefaults.colors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
-            contentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
-            focusedContainerColor = MaterialTheme.colorScheme.onSurface,
-            focusedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            pressedContainerColor = MaterialTheme.colorScheme.onSurface,
-            pressedContentColor = MaterialTheme.colorScheme.inverseOnSurface,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-            disabledContentColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
-        ),
+        defaultButtonColors(),
     tonalElevation: Dp = 0.dp,
     border: ClickableSurfaceBorder =
         ClickableSurfaceDefaults.border(

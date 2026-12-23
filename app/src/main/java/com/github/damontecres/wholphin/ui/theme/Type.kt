@@ -22,9 +22,10 @@ val PlusJakartaSans =
         Font(R.font.plus_jakarta_sans_semibold, FontWeight.SemiBold),
     )
 
-// Digits of equal width, so clocks and playback times don't jitter
-private fun TextStyle.avrana(weight: FontWeight? = null) =
-    copy(fontFamily = PlusJakartaSans, fontFeatureSettings = "tnum", fontWeight = weight ?: fontWeight)
+private fun TextStyle.avrana(weight: FontWeight? = null) = copy(fontFamily = PlusJakartaSans, fontWeight = weight ?: fontWeight)
+
+// Playback times use labels. Digits of equal width keep them from jittering, but look odd in titles.
+private fun TextStyle.avranaLabel() = copy(fontFamily = PlusJakartaSans, fontFeatureSettings = "tnum")
 
 /**
  * [AppTypography] in [PlusJakartaSans], with the big sizes in Light like the web app
@@ -44,9 +45,9 @@ val AvranaTypography =
             bodyLarge = bodyLarge.avrana(),
             bodyMedium = bodyMedium.avrana(),
             bodySmall = bodySmall.avrana(),
-            labelLarge = labelLarge.avrana(),
-            labelMedium = labelMedium.avrana(),
-            labelSmall = labelSmall.avrana(),
+            labelLarge = labelLarge.avranaLabel(),
+            labelMedium = labelMedium.avranaLabel(),
+            labelSmall = labelSmall.avranaLabel(),
         )
     }
 
@@ -68,8 +69,8 @@ val AvranaMaterialTypography =
             bodyLarge = bodyLarge.avrana(),
             bodyMedium = bodyMedium.avrana(),
             bodySmall = bodySmall.avrana(),
-            labelLarge = labelLarge.avrana(),
-            labelMedium = labelMedium.avrana(),
-            labelSmall = labelSmall.avrana(),
+            labelLarge = labelLarge.avranaLabel(),
+            labelMedium = labelMedium.avranaLabel(),
+            labelSmall = labelSmall.avranaLabel(),
         )
     }

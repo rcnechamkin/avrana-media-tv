@@ -49,7 +49,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
@@ -57,6 +56,7 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.Trailer
 import com.github.damontecres.wholphin.preferences.AppThemeColors
+import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.data.ChooseVersionParams
@@ -181,7 +181,7 @@ fun ExpandablePlayButtons(
                 title = if (favorite) R.string.remove_favorite else R.string.add_favorite,
                 iconStringRes = R.string.fa_heart,
                 onClick = favoriteOnClick,
-                iconColor = if (favorite) Color.Red else Color.Unspecified,
+                iconColor = if (favorite) AppColors.Favorite else Color.Unspecified,
                 modifier = Modifier.onFocusChanged(buttonOnFocusChanged),
             )
         }
@@ -319,12 +319,12 @@ fun ExpandablePlayButton(
         colors =
             if (mainAction && LocalTheme.current == AppThemeColors.AVRANA) {
                 // The web app's one yellow button. Focused, it turns Cream like every other button.
-                ButtonDefaults.colors(
+                defaultButtonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 )
             } else {
-                ButtonDefaults.colors()
+                defaultButtonColors()
             },
         modifier =
             modifier.requiredSizeIn(

@@ -74,6 +74,11 @@ class AppUpgradeHandler
         val pkgInfo: PackageInfo get() = context.packageManager.getPackageInfo(context.packageName, 0)
         val currentVersion: Version get() = Version.fromString(pkgInfo.versionName!!)
 
+        /**
+         * Whether no version has run on this device before. Only right until [run] has saved this one.
+         */
+        fun isNewInstall(): Boolean = !PreferenceManager.getDefaultSharedPreferences(context).contains(VERSION_NAME_CURRENT_KEY)
+
         fun needUpgrade(): Boolean {
             val prefs = PreferenceManager.getDefaultSharedPreferences(context)
             val previousVersion = prefs.getString(VERSION_NAME_CURRENT_KEY, null)
@@ -129,13 +134,17 @@ class AppUpgradeHandler
                     Version.fromString(newUpstreamVersion),
                     appPreferences,
                 )
-                if (BuildConfig.AVRANA_THEME && !prefs.getBoolean(AVRANA_THEME_APPLIED_KEY, false)) {
-                    // Purple was the default before the Avrana theme existed. Once only, so it can be chosen again.
-                    appPreferences.updateData { it.withAvranaTheme() }
-                    prefs.edit(true) { putBoolean(AVRANA_THEME_APPLIED_KEY, true) }
-                }
             } catch (ex: Exception) {
                 Timber.e(ex, "Exception during app upgrade")
+            }
+            if (BuildConfig.AVRANA_THEME && !prefs.getBoolean(AVRANA_THEME_APPLIED_KEY, false)) {
+                // Purple was the default before the Avrana theme existed. Once only, so it can be chosen again.
+                try {
+                    appPreferences.updateData { it.withAvranaTheme() }
+                    prefs.edit(true) { putBoolean(AVRANA_THEME_APPLIED_KEY, true) }
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Exception switching to the Avrana theme")
+                }
             }
             Timber.i("App upgrade complete")
         }

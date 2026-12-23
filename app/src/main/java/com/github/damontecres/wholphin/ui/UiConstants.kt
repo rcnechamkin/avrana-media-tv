@@ -7,8 +7,10 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.services.ImageUrlService
+import com.github.damontecres.wholphin.ui.theme.colors.AvranaPalette
 import org.jellyfin.sdk.model.api.ItemFields
 
 // This file is for constants used for the UI
@@ -32,6 +34,8 @@ object AppColors {
     val DarkPurple = Color(0xFF261370)
 
     val GoldenYellow = Color(0xFFDAB440)
+
+    val Favorite = if (BuildConfig.AVRANA_THEME) AvranaPalette.Danger else Color.Red
 
     object Discover {
         val Blue = Color(37, 99, 235)

@@ -45,8 +45,10 @@ import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackAction
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackButton
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackButtons
 import com.github.damontecres.wholphin.ui.playback.overlay.buttonSpacing
+import com.github.damontecres.wholphin.ui.theme.LocalTheme
 import com.github.damontecres.wholphin.ui.theme.PreviewInteractionSource
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
+import com.github.damontecres.wholphin.ui.theme.themesWithLightFocus
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(UnstableApi::class)
@@ -157,6 +159,7 @@ fun ShuffleButton(
 ) {
     val selectedColor = MaterialTheme.colorScheme.border
     val focused by interactionSource.collectIsFocusedAsState()
+    val lightFocus = LocalTheme.current in themesWithLightFocus
     Button(
         enabled = enabled,
         onClick = onClick,
@@ -180,6 +183,7 @@ fun ShuffleButton(
             textAlign = TextAlign.Center,
             color =
                 when {
+                    focused && lightFocus -> MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = if (active) 1f else .4f)
                     focused && active -> MaterialTheme.colorScheme.onSurface
                     focused && !active -> MaterialTheme.colorScheme.surface
                     !focused && active -> MaterialTheme.colorScheme.onSurface
@@ -204,6 +208,7 @@ fun RepeatButton(
 ) {
     val selectedColor = MaterialTheme.colorScheme.border
     val focused by interactionSource.collectIsFocusedAsState()
+    val lightFocus = LocalTheme.current in themesWithLightFocus
     Button(
         enabled = enabled,
         onClick = onClick,
@@ -231,7 +236,11 @@ fun RepeatButton(
                 fontFamily = FontAwesome,
                 textAlign = TextAlign.Center,
                 color =
-                    if (focused) {
+                    if (focused && lightFocus) {
+                        MaterialTheme.colorScheme.inverseOnSurface.copy(
+                            alpha = if (repeatMode == Player.REPEAT_MODE_OFF) .4f else 1f,
+                        )
+                    } else if (focused) {
                         when (repeatMode) {
                             Player.REPEAT_MODE_ALL -> MaterialTheme.colorScheme.onSurface
                             Player.REPEAT_MODE_ONE -> MaterialTheme.colorScheme.onSurface

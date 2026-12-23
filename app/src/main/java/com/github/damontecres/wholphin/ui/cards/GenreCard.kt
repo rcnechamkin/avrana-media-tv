@@ -69,7 +69,7 @@ fun GenreCard(
             MaterialTheme.colorScheme.background
         } else {
             rememberIdColor(genreId)
-        }.copy(alpha = .6f)
+        }.copy(alpha = if (isAvrana) .45f else .6f)
     Card(
         modifier = modifier,
         onClick = onClick,

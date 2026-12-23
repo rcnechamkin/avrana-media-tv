@@ -23,7 +23,10 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.ProvideTextStyle
 import androidx.tv.material3.contentColorFor
 import com.github.damontecres.wholphin.preferences.AppSliderPreference
+import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.components.SliderBar
+import com.github.damontecres.wholphin.ui.components.SliderColors
+import com.github.damontecres.wholphin.ui.theme.LocalTheme
 
 @Composable
 fun SliderPreference(
@@ -73,6 +76,16 @@ fun SliderPreference(
                 min = preference.min,
                 max = preference.max,
                 interval = preference.interval,
+                colors =
+                    if (LocalTheme.current == AppThemeColors.AVRANA) {
+                        // The focused row is Cream, like the slider's usual color
+                        SliderColors.default().copy(
+                            activeFocused = MaterialTheme.colorScheme.inverseOnSurface,
+                            inactiveFocused = MaterialTheme.colorScheme.borderVariant.copy(alpha = .5f),
+                        )
+                    } else {
+                        SliderColors.default()
+                    },
                 onChange = onChange,
                 enableWrapAround = false,
                 interactionSource = interactionSource,

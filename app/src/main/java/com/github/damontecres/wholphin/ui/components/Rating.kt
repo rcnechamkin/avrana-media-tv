@@ -45,11 +45,13 @@ import androidx.tv.material3.LocalTextStyle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.playOnClickSound
 import com.github.damontecres.wholphin.ui.playSoundOnFocus
+import com.github.damontecres.wholphin.ui.theme.LocalTheme
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import java.util.Locale
@@ -220,7 +222,10 @@ fun StarRating(
                     var focused by remember { mutableStateOf(false) }
 
                     val focusedColor =
-                        if (focused) {
+                        if (focused && LocalTheme.current == AppThemeColors.AVRANA) {
+                            // The star is too light for Avrana's Cream
+                            MaterialTheme.colorScheme.borderVariant
+                        } else if (focused) {
                             MaterialTheme.colorScheme.border
                         } else {
                             Color.Unspecified
