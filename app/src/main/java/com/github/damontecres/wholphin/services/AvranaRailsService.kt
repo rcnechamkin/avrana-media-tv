@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.services
 import com.github.damontecres.wholphin.api.seerr.RequestApi
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.ui.HomeItemFields
+import com.github.damontecres.wholphin.ui.SlimItemFields
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -130,8 +131,16 @@ class AvranaRailsService
                 val episodes =
                     async {
                         latestNextUpService
-                            .getNextUp(userId, 50, false, false, 0, false)
-                            .filter { (it.data.dateCreated ?: LocalDateTime.MIN) >= since }
+                            .getNextUp(
+                                userId = userId,
+                                limit = 50,
+                                enableRewatching = false,
+                                enableResumable = false,
+                                maxDays = 0,
+                                useSeriesForPrimary = false,
+                                // The server leaves out the date unless asked, and without it nothing counts as new
+                                fields = SlimItemFields + ItemFields.DATE_CREATED,
+                            ).filter { (it.data.dateCreated ?: LocalDateTime.MIN) >= since }
                     }
                 val films = async { newFilmsFromStartedCollections(userId, since) }
                 (episodes.await().map { it.data } + films.await())

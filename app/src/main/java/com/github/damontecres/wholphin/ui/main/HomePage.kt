@@ -36,6 +36,7 @@ import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -52,6 +53,7 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.HomeRowConfig
 import com.github.damontecres.wholphin.data.model.HomeRowViewOptions
 import com.github.damontecres.wholphin.data.model.QuickDetailsData
+import com.github.damontecres.wholphin.preferences.PrefContentScale
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.cards.BannerCard
@@ -60,6 +62,7 @@ import com.github.damontecres.wholphin.ui.cards.GenreCard
 import com.github.damontecres.wholphin.ui.cards.ItemRow
 import com.github.damontecres.wholphin.ui.cards.StudioCard
 import com.github.damontecres.wholphin.ui.cards.ViewMoreCard
+import com.github.damontecres.wholphin.ui.cards.fitsEpisodeStill
 import com.github.damontecres.wholphin.ui.components.CircularProgress
 import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
@@ -71,6 +74,7 @@ import com.github.damontecres.wholphin.ui.components.HeaderUtils
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.QuickDetails
 import com.github.damontecres.wholphin.ui.components.TitleOrLogo
+import com.github.damontecres.wholphin.ui.components.ViewOptionImageType
 import com.github.damontecres.wholphin.ui.components.rememberLogoUrl
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialog
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialogInfo
@@ -245,7 +249,8 @@ val HomeRowLoadingState?.isContinueWatchingNextUp: Boolean
         (this as? HomeRowLoadingState.Success).let { row ->
             row?.rowType is HomeRowConfig.ContinueWatching ||
                 row?.rowType is HomeRowConfig.NextUp ||
-                row?.rowType is HomeRowConfig.ContinueWatchingCombined
+                row?.rowType is HomeRowConfig.ContinueWatchingCombined ||
+                row?.rowType is HomeRowConfig.AvranaNewForYou
         }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -277,9 +282,10 @@ fun HomePageContent(
 ) {
     val focusedItem =
         remember(homeRows, position) {
-            (homeRows.getOrNull(position.row) as? HomeRowLoadingState.Success)?.items?.getOrNull(
-                position.column,
-            )
+            (homeRows.getOrNull(position.row) as? HomeRowLoadingState.Success)?.items?.let { items ->
+                // The "View more" card comes after the last item, so keep showing that one instead of a blank header
+                items.getOrNull(position.column.coerceAtMost(items.lastIndex))
+            }
         }
 
     val rowFocusRequesters = remember(homeRows.size) { List(homeRows.size) { FocusRequester() } }
@@ -547,7 +553,8 @@ fun HomePageHeader(
         overviewTwoLines = isEpisode,
         quickDetails = item?.ui?.quickDetails,
         timeRemaining = item?.timeRemainingOrRuntime,
-        endsAt = item?.data?.endDate,
+        // For a series this would be the date it ended
+        endsAt = item?.data?.endDate?.takeIf { item.type == BaseItemKind.PROGRAM },
         showLogo = showLogo,
         logoImageUrl = rememberLogoUrl(item),
         modifier = modifier,
@@ -575,7 +582,8 @@ fun HomePageHeader(
             title = title,
             logoImageUrl = logoImageUrl,
             showLogo = showLogo,
-            modifier = Modifier.fillMaxWidth(.75f),
+            // Always as tall as a logo, so the details below don't move between titles with and without one
+            modifier = Modifier.fillMaxWidth(.75f).height(HeaderUtils.logoHeight),
         )
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -659,7 +667,15 @@ fun HomePageCardContent(
                 }
             val scale =
                 remember(item, viewOptions) {
-                    if (item?.type == BaseItemKind.EPISODE) {
+                    if (item?.type == BaseItemKind.EPISODE &&
+                        !viewOptions.useSeries &&
+                        viewOptions.episodeImageType == ViewOptionImageType.PRIMARY &&
+                        viewOptions.episodeContentScale == PrefContentScale.FILL &&
+                        !fitsEpisodeStill(viewOptions.episodeAspectRatio.ratio)
+                    ) {
+                        // The episode's own still is wide, so fill a poster by cropping it, not squeezing it
+                        ContentScale.Crop
+                    } else if (item?.type == BaseItemKind.EPISODE) {
                         viewOptions.episodeContentScale.scale
                     } else {
                         viewOptions.contentScale.scale

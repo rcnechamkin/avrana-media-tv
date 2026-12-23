@@ -64,6 +64,12 @@ data class BaseItem(
 
     val title get() = if (type == BaseItemKind.EPISODE) data.seriesName else name
 
+    /**
+     * Names this exact item: for an episode, its series and the episode, where [title] is only the series
+     */
+    val fullTitle: String
+        get() = listOfNotNull(title, subtitle.takeIf { type == BaseItemKind.EPISODE }).joinToString(" - ")
+
     val subtitle: String? by lazy {
         when (type) {
             BaseItemKind.EPISODE -> listOf(data.seasonEpisode, name).joinNotBlank(" - ")
@@ -104,6 +110,10 @@ data class BaseItem(
         get() =
             when (type) {
                 BaseItemKind.PROGRAM -> null
+
+                // Their runtime is one episode's or a sum, so there is no meaningful end time
+                BaseItemKind.SERIES, BaseItemKind.SEASON, BaseItemKind.BOX_SET -> null
+
                 else -> data.timeRemaining ?: data.runTimeTicks?.ticks
             }
 
@@ -191,7 +201,7 @@ data class BaseItem(
 
                                         BaseItemKind.BOX_SET -> {
                                             data.productionYear?.let { add(it.toString()) }
-                                            data.childCount?.let { add("$it items") }
+                                            data.childCount?.let { add(if (it == 1) "1 item" else "$it items") }
                                         }
 
                                         BaseItemKind.PROGRAM -> {

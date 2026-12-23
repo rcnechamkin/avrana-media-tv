@@ -451,7 +451,7 @@ fun ListItemSeries(
         remember(item, dense) {
             if (item != null) {
                 if (dense) {
-                    "${item.title} (${item.subtitle})"
+                    listOfNotNull(item.title, item.subtitle?.let { "($it)" }).joinToString(" ")
                 } else {
                     item.title ?: ""
                 }

@@ -62,6 +62,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import timber.log.Timber
 import java.util.UUID
@@ -297,13 +298,16 @@ fun HomeRowGrid(
                             positionCallback = { columns, newPosition ->
                             },
                             cardContent = { (item, index, onClick, onLongClick, widthPx, mod) ->
+                                val isEpisode = item?.type == BaseItemKind.EPISODE
+                                val contentScale =
+                                    if (isEpisode) viewOptions.episodeContentScale else viewOptions.contentScale
                                 GridCard(
                                     item = item,
                                     onClick = onClick,
                                     onLongClick = onLongClick,
-                                    imageContentScale = viewOptions.contentScale.scale,
-                                    imageAspectRatio = viewOptions.aspectRatio.ratio,
-                                    imageType = viewOptions.imageType,
+                                    imageContentScale = contentScale.scale,
+                                    imageAspectRatio = (if (isEpisode) viewOptions.episodeAspectRatio else viewOptions.aspectRatio).ratio,
+                                    imageType = if (isEpisode) viewOptions.episodeImageType else viewOptions.imageType,
                                     showTitle = true, // viewOptions.showTitles,
                                     fillWidth = widthPx,
                                     modifier = mod,

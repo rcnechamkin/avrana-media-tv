@@ -219,6 +219,8 @@ fun HomeSettingsPage(
                                         when (row.config) {
                                             is HomeRowConfig.ContinueWatching,
                                             is HomeRowConfig.ContinueWatchingCombined,
+                                            is HomeRowConfig.NextUp,
+                                            is HomeRowConfig.AvranaNewForYou,
                                             -> Options.OPTIONS_EPISODES
 
                                             is HomeRowConfig.Genres -> Options.GENRE_OPTIONS

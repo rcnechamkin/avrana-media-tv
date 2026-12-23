@@ -811,11 +811,17 @@ class HomeSettingsViewModel
                                     it.config.updateViewOptions(preset.liveTv)
                                 }
 
-                                is HomeRowConfig.CustomEndpoint,
+                                is HomeRowConfig.AvranaNewForYou -> {
+                                    it.config.updateViewOptions(preset.continueWatching)
+                                }
+
                                 is HomeRowConfig.AvranaRequestedAvailable,
                                 is HomeRowConfig.AvranaBecauseYouWatched,
-                                is HomeRowConfig.AvranaNewForYou,
                                 -> {
+                                    it.config.updateViewOptions(preset.movieLibrary)
+                                }
+
+                                is HomeRowConfig.CustomEndpoint -> {
                                     it.config
                                 }
                             }

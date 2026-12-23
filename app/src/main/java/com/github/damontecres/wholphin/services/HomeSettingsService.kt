@@ -298,7 +298,7 @@ class HomeSettingsService
                 } else {
                     val at =
                         settings.rows
-                            .indexOfFirst {
+                            .indexOfLast {
                                 it is HomeRowConfig.ContinueWatchingCombined ||
                                     it is HomeRowConfig.ContinueWatching ||
                                     it is HomeRowConfig.NextUp
