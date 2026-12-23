@@ -86,6 +86,7 @@ configure<ApplicationExtension> {
         buildConfigField("String", "UPDATE_ASSET_NAME", "\"Wholphin\"")
         buildConfigField("String", "PRESET_SERVER_URL", "\"\"")
         buildConfigField("String", "PRESET_SERVER_NAME", "\"\"")
+        buildConfigField("String", "PRESET_SEERR_URL", "\"\"")
         buildConfigField("boolean", "UPDATE_PROMPT", "false")
         buildConfigField("boolean", "AVRANA_THEME", "false")
         buildConfigField("String", "RELEASE_TAG_PREFIX", "\"v\"")
@@ -188,6 +189,8 @@ configure<ApplicationExtension> {
             buildConfigField("String", "UPDATE_ASSET_NAME", "\"AvranaMediaTV\"")
             buildConfigField("String", "PRESET_SERVER_URL", "\"https://watch.avrana.net\"")
             buildConfigField("String", "PRESET_SERVER_NAME", "\"Avrana Media\"")
+            // Filled in when signing in to requests, so nobody has to type it with a remote
+            buildConfigField("String", "PRESET_SEERR_URL", "\"https://request.avrana.net\"")
             // Ask "Install / Later" at app start instead of a passing toast
             buildConfigField("boolean", "UPDATE_PROMPT", "true")
             // Start in the Avrana theme (the web app's colors) instead of upstream's purple

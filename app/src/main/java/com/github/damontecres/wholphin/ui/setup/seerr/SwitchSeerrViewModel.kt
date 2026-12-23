@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.ui.setup.seerr
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.api.seerr.infrastructure.ClientException
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -176,7 +177,7 @@ class SwitchSeerrViewModel
 data class SwitchSeerrState(
     val loading: LoadingState = LoadingState.Pending,
     val serverConnectionStatus: LoadingState = LoadingState.Pending,
-    val initialUrl: String? = null,
+    val initialUrl: String? = BuildConfig.PRESET_SEERR_URL.ifBlank { null },
 )
 
 fun createUrls(url: String): List<HttpUrl> {
