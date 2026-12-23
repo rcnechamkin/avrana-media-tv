@@ -73,7 +73,7 @@ fun formatDate(dateTime: LocalDate): String = getDateFormatter().format(dateTime
 fun formatDate(dateTime: LocalDateTime): String = getDateFormatter().format(dateTime)
 
 fun toLocalDate(date: String?): LocalDate? =
-    date?.let {
+    date?.takeIf { it.isNotBlank() }?.let {
         try {
             LocalDate.parse(it)
         } catch (_: DateTimeParseException) {

@@ -99,6 +99,9 @@ class DiscoverRequestViewModel
 
         private val discoverDisplayKey = "discover_display_${type.name}"
 
+        /** Opened for something specific, such as a genre, rather than as a tab that remembers its filter */
+        private val hasFixedFilter = initialFilter != DiscoverFilter()
+
         init {
             viewModelScope.launchDefault {
                 val displayInfo =
@@ -141,7 +144,7 @@ class DiscoverRequestViewModel
                     when (type) {
                         DiscoverRequestType.DISCOVER_TV,
                         DiscoverRequestType.DISCOVER_MOVIES,
-                        -> displayInfo?.filter ?: initialFilter
+                        -> if (hasFixedFilter) initialFilter else displayInfo?.filter ?: initialFilter
 
                         DiscoverRequestType.TRENDING,
                         DiscoverRequestType.UPCOMING_TV,
@@ -292,6 +295,7 @@ class DiscoverRequestViewModel
             viewModelScope.launchIO {
                 if (type == DiscoverRequestType.DISCOVER_TV || type == DiscoverRequestType.DISCOVER_MOVIES) {
                     val userId = serverRepository.currentUser?.id ?: return@launchIO
+                    if (hasFixedFilter) return@launchIO
                     val displayInfo = DiscoverDisplayInfo(newSort, newFilter)
                     keyValueService.save(userId, discoverDisplayKey, displayInfo)
                 }

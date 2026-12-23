@@ -29,11 +29,13 @@ import com.github.damontecres.wholphin.ui.components.HeaderUtils
 import com.github.damontecres.wholphin.ui.components.OverviewText
 import com.github.damontecres.wholphin.ui.components.QuickDetailsText
 import com.github.damontecres.wholphin.ui.components.TitleOrLogo
+import com.github.damontecres.wholphin.ui.formatDate
 import com.github.damontecres.wholphin.ui.formatDuration
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.letNotEmpty
 import com.github.damontecres.wholphin.ui.listToDotString
 import com.github.damontecres.wholphin.ui.roundMinutes
+import com.github.damontecres.wholphin.ui.toLocalDate
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.model.api.ImageType
@@ -81,9 +83,10 @@ fun DiscoverMovieDetailsHeader(
             val details =
                 remember(movie, rating, resources) {
                     buildList {
-                        movie.releaseDate?.let(::add)
+                        toLocalDate(movie.releaseDate)?.let { add(formatDate(it)) }
                         movie.runtime
                             ?.toDouble()
+                            ?.takeIf { it > 0 }
                             ?.minutes
                             ?.roundMinutes
                             ?.let { add(resources.formatDuration(it)) }

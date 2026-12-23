@@ -36,6 +36,7 @@ import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.SelectedLeadingContent
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
+import com.github.damontecres.wholphin.ui.toLocalDate
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.LoadingState
 
@@ -113,7 +114,7 @@ fun RequestMovie(
                             )
                         }
                     DialogPopupContent(
-                        title = movie.title + " (${movie.releaseDate ?: ""})",
+                        title = listOfNotNull(movie.title, toLocalDate(movie.releaseDate)?.let { "(${it.year})" }).joinToString(" "),
                         dialogItems = items,
                         waiting = false,
                         onDismissRequest = {},
@@ -174,7 +175,7 @@ private fun RequestMovieWithOptions(
         modifier = modifier,
     ) {
         Text(
-            text = movie.title + " (${movie.releaseDate ?: ""})",
+            text = listOfNotNull(movie.title, toLocalDate(movie.releaseDate)?.let { "(${it.year})" }).joinToString(" "),
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
         )

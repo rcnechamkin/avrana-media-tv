@@ -60,12 +60,14 @@ import com.github.damontecres.wholphin.ui.components.QuickDetailsText
 import com.github.damontecres.wholphin.ui.components.TitleOrLogo
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialog
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialogInfo
+import com.github.damontecres.wholphin.ui.formatDate
 import com.github.damontecres.wholphin.ui.formatDuration
 import com.github.damontecres.wholphin.ui.letNotEmpty
 import com.github.damontecres.wholphin.ui.listToDotString
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.rememberInt
 import com.github.damontecres.wholphin.ui.roundMinutes
+import com.github.damontecres.wholphin.ui.toLocalDate
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
@@ -467,7 +469,7 @@ fun DiscoverSeriesDetailsHeader(
             val details =
                 remember(series, rating, resources) {
                     buildList {
-                        series.firstAirDate?.let(::add)
+                        toLocalDate(series.firstAirDate)?.let { add(formatDate(it)) }
                         series.episodeRunTime
                             ?.average()
                             ?.takeIf { !it.isNaN() && it > 0 }

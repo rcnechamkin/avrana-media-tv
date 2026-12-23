@@ -271,7 +271,7 @@ class DiscoverMovieViewModel
                             ?.mediaInfo
                             ?.status,
                     ) ?: SeerrAvailability.UNKNOWN
-                toggleBlocklist(context, item.id, availability)
+                toggleBlocklist(context, item.id, isMovie = true, availability)
                 init()
             }
         }

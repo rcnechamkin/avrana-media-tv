@@ -27,7 +27,7 @@ fun DiscoverPage(
         remember {
             listOf(
                 TabDetails(R.string.discover),
-                TabDetails(R.string.request),
+                TabDetails(R.string.avrana_requests),
                 TabDetails(R.string.search),
                 TabDetails(R.string.movies_title),
                 TabDetails(R.string.tv_shows_title),

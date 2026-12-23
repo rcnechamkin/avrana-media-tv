@@ -37,6 +37,7 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,6 +49,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
 import javax.inject.Inject
+
+private const val REQUESTS_LIMIT = 40
 
 @HiltViewModel
 class SeerrRequestsViewModel
@@ -71,37 +74,45 @@ class SeerrRequestsViewModel
                         val semaphore = Semaphore(3)
                         val mediaRequests =
                             seerrService.api.requestApi
-                                .requestGet()
+                                .requestGet(take = REQUESTS_LIMIT)
                                 .results
                                 .orEmpty()
                         val requests =
                             mediaRequests.mapNotNull { request ->
                                 if (request.media?.tmdbId != null) {
                                     viewModelScope.async(WholphinDispatchers.IO) {
-                                        semaphore.withPermit {
-                                            val type = SeerrItemType.fromString(request.type)
-                                            when (type) {
-                                                SeerrItemType.MOVIE -> {
-                                                    seerrService.api.moviesApi
-                                                        .movieMovieIdGet(
-                                                            movieId = request.media.tmdbId,
-                                                        ).let { seerrService.createDiscoverItem(it) }
-                                                }
+                                        try {
+                                            semaphore.withPermit {
+                                                val type = SeerrItemType.fromString(request.type)
+                                                when (type) {
+                                                    SeerrItemType.MOVIE -> {
+                                                        seerrService.api.moviesApi
+                                                            .movieMovieIdGet(
+                                                                movieId = request.media.tmdbId,
+                                                            ).let { seerrService.createDiscoverItem(it) }
+                                                    }
 
-                                                SeerrItemType.TV -> {
-                                                    seerrService.api.tvApi
-                                                        .tvTvIdGet(tvId = request.media.tmdbId)
-                                                        .let { seerrService.createDiscoverItem(it) }
-                                                }
+                                                    SeerrItemType.TV -> {
+                                                        seerrService.api.tvApi
+                                                            .tvTvIdGet(tvId = request.media.tmdbId)
+                                                            .let { seerrService.createDiscoverItem(it) }
+                                                    }
 
-                                                SeerrItemType.PERSON -> {
-                                                    null
-                                                }
+                                                    SeerrItemType.PERSON -> {
+                                                        null
+                                                    }
 
-                                                SeerrItemType.UNKNOWN -> {
-                                                    null
-                                                }
-                                            }?.let { RequestGridItem(request, it) }
+                                                    SeerrItemType.UNKNOWN -> {
+                                                        null
+                                                    }
+                                                }?.let { RequestGridItem(request, it) }
+                                            }
+                                        } catch (ex: CancellationException) {
+                                            throw ex
+                                        } catch (ex: Exception) {
+                                            // One title that can't be loaded shouldn't hide all the others
+                                            Timber.w(ex, "Error fetching request %s", request.id)
+                                            null
                                         }
                                     }
                                 } else {

@@ -91,12 +91,13 @@ interface DiscoverViewModel {
 suspend fun DiscoverViewModel.toggleBlocklist(
     context: Context,
     itemId: Int,
+    isMovie: Boolean,
     availability: SeerrAvailability,
 ) {
     if (availability == SeerrAvailability.BLOCKLISTED) {
         seerrService.api.blocklistApi.blocklistTmdbIdDelete(
             tmdbId = itemId.toString(),
-            mediaType = MediaTypeBlocklistTmdbIdDelete.TV,
+            mediaType = if (isMovie) MediaTypeBlocklistTmdbIdDelete.MOVIE else MediaTypeBlocklistTmdbIdDelete.TV,
         )
     } else {
         val userId = seerrServerRepository.currentUserId.firstOrNull()
@@ -104,7 +105,7 @@ suspend fun DiscoverViewModel.toggleBlocklist(
             seerrService.api.blocklistApi.blocklistPost(
                 Blocklist(
                     tmdbId = itemId,
-                    mediaType = Blocklist.MediaType.TV,
+                    mediaType = if (isMovie) Blocklist.MediaType.MOVIE else Blocklist.MediaType.TV,
 //                    title = item.title,
                     user = userId,
                 ),

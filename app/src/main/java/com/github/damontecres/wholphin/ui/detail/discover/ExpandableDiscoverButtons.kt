@@ -52,24 +52,26 @@ fun ExpandableDiscoverButtons(
     ) {
         val text =
             when (availability) {
-                SeerrAvailability.UNKNOWN -> R.string.request
+                // Deleted from the library, so it can be requested again
+                SeerrAvailability.UNKNOWN,
+                SeerrAvailability.DELETED,
+                -> R.string.request
 
-                SeerrAvailability.PENDING,
-                SeerrAvailability.PROCESSING,
-                -> R.string.pending
+                SeerrAvailability.PENDING -> R.string.pending
+
+                SeerrAvailability.PROCESSING -> R.string.processing
 
                 SeerrAvailability.PARTIALLY_AVAILABLE,
                 SeerrAvailability.AVAILABLE,
                 -> R.string.go_to
 
-                // TODO
-                SeerrAvailability.DELETED -> R.string.delete
-
                 SeerrAvailability.BLOCKLISTED -> R.string.blocklisted
             }
         val icon =
             when (availability) {
-                SeerrAvailability.UNKNOWN -> R.string.fa_download
+                SeerrAvailability.UNKNOWN,
+                SeerrAvailability.DELETED,
+                -> R.string.fa_download
 
                 SeerrAvailability.PENDING,
                 SeerrAvailability.PROCESSING,
@@ -79,8 +81,6 @@ fun ExpandableDiscoverButtons(
                 SeerrAvailability.AVAILABLE,
                 -> R.string.fa_play
 
-                SeerrAvailability.DELETED -> R.string.fa_video
-
                 SeerrAvailability.BLOCKLISTED -> R.string.fa_xmark
             }
         item("first") {
@@ -89,7 +89,9 @@ fun ExpandableDiscoverButtons(
                 iconStringRes = icon,
                 enabled =
                     when (availability) {
-                        SeerrAvailability.UNKNOWN -> canRequest
+                        SeerrAvailability.UNKNOWN,
+                        SeerrAvailability.DELETED,
+                        -> canRequest
 
                         SeerrAvailability.PENDING,
                         SeerrAvailability.PROCESSING,
@@ -98,13 +100,12 @@ fun ExpandableDiscoverButtons(
                         -> true
 
                         SeerrAvailability.BLOCKLISTED -> canManageBlocklist
-
-                        SeerrAvailability.DELETED,
-                        -> false
                     },
                 onClick = {
                     when (availability) {
-                        SeerrAvailability.UNKNOWN -> {
+                        SeerrAvailability.UNKNOWN,
+                        SeerrAvailability.DELETED,
+                        -> {
                             requestOnClick.invoke()
                         }
 
@@ -122,11 +123,6 @@ fun ExpandableDiscoverButtons(
 
                         SeerrAvailability.BLOCKLISTED -> {
                             if (canManageBlocklist) toggleBlocklistOnClick.invoke()
-                        }
-
-                        SeerrAvailability.DELETED,
-                        -> {
-                            // TODO
                         }
                     }
                 },
@@ -152,7 +148,7 @@ fun ExpandableDiscoverButtons(
             }
         }
 
-        if (canCancel) {
+        if (canCancel && availability != SeerrAvailability.AVAILABLE) {
             item("cancel") {
                 ExpandablePlayButton(
                     title = R.string.cancel,
