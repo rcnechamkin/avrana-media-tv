@@ -44,6 +44,11 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 
 /**
+ * Whether a card of this shape can show an episode's (wide) still
+ */
+fun fitsEpisodeStill(aspectRatio: Float): Boolean = aspectRatio > AspectRatios.SQUARE
+
+/**
  * Displays an image as a card. If no image is available, the name will be shown instead
  */
 @Composable
@@ -68,16 +73,17 @@ fun BannerCard(
     episodeImageOnFocus: Boolean = false,
 ) {
     val prefs = LocalInterfaceCustomization.current
-    // Avrana: an episode shown with its series art switches to the episode's own still while focused.
+    // Avrana: an episode shown with its series art switches to the episode's own still while focused. Stills are wide, so
+    // a poster-shaped or square card keeps its art instead of squeezing the still into it.
     val source = interactionSource ?: remember { MutableInteractionSource() }
     val cardFocused by source.collectIsFocusedAsState()
     val swapToEpisode =
         episodeImageOnFocus &&
             cardFocused &&
+            fitsEpisodeStill(aspectRatio) &&
             item?.type == BaseItemKind.EPISODE &&
+            ImageType.PRIMARY in item.data.imageTags.orEmpty() &&
             (useSeriesForPrimary || imageType != ImageType.PRIMARY)
-    val effectiveImageType = if (swapToEpisode) ImageType.PRIMARY else imageType
-    val effectiveUseSeries = if (swapToEpisode) false else useSeriesForPrimary
     val imageUrlService = LocalImageUrlService.current
     val density = LocalDensity.current
     val fillHeight =
@@ -91,16 +97,30 @@ fun BannerCard(
             }
         }
     val imageUrl =
-        remember(item, fillHeight, effectiveImageType, effectiveUseSeries) {
+        remember(item, fillHeight, imageType, useSeriesForPrimary) {
             if (item != null) {
                 item.imageUrlOverride
                     ?: imageUrlService.getItemImageUrl(
                         item,
-                        effectiveImageType,
+                        imageType,
                         fillWidth = null,
                         fillHeight = fillHeight,
-                        useSeriesForPrimary = effectiveUseSeries,
+                        useSeriesForPrimary = useSeriesForPrimary,
                     )
+            } else {
+                null
+            }
+        }
+    val stillUrl =
+        remember(item, fillHeight, swapToEpisode) {
+            if (swapToEpisode) {
+                imageUrlService.getItemImageUrl(
+                    item,
+                    ImageType.PRIMARY,
+                    fillWidth = null,
+                    fillHeight = fillHeight,
+                    useSeriesForPrimary = false,
+                )
             } else {
                 null
             }
@@ -147,6 +167,16 @@ fun BannerCard(
                         Modifier
                             .padding(16.dp)
                             .align(Alignment.Center),
+                )
+            }
+            if (stillUrl != null) {
+                // Drawn over the series art, which stays visible while the still loads or if it can't be loaded
+                AsyncImage(
+                    model = stillUrl,
+                    contentDescription = null,
+                    // Stills aren't always exactly the card's shape, so fill it without stretching
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             if (played || cornerText != null || cornerTextAlt != null) {
