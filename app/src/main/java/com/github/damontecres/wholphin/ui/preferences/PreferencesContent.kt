@@ -358,7 +358,9 @@ fun PreferencesContent(
                                         title =
                                             if (release != null && updateAvailable) {
                                                 stringResource(R.string.install_update)
-                                            } else if (!preferences.autoCheckForUpdates && release == null) {
+                                            } else if (updateState.loading == LoadingState.Loading) {
+                                                stringResource(R.string.loading)
+                                            } else if (release == null) {
                                                 stringResource(R.string.check_for_updates)
                                             } else {
                                                 stringResource(R.string.no_update_available)

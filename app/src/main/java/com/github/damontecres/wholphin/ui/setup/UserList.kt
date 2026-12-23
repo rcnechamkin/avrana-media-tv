@@ -90,9 +90,7 @@ fun UserList(
         ) {
             val focusRequester = remember { FocusRequester() }
             val firstFocusRequester = remember { FocusRequester() }
-            if (users.isNotEmpty()) {
-                LaunchedEffect(Unit) { focusRequester.tryRequestFocus() }
-            }
+            LaunchedEffect(Unit) { focusRequester.tryRequestFocus() }
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(24.dp), // Spacing to accommodate 20% scale
                 contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp), // Increased padding to accommodate 20% scale
@@ -115,6 +113,7 @@ fun UserList(
                 item {
                     AddUserCard(
                         onClick = { onAddUser.invoke() },
+                        modifier = if (users.isEmpty()) Modifier.focusRequester(firstFocusRequester) else Modifier,
                     )
                 }
             }

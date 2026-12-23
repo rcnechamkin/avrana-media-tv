@@ -43,8 +43,10 @@ fun PinEntry(
     onTextChange: (String) -> Unit,
     onClickServerAuth: () -> Unit,
     modifier: Modifier = Modifier,
+    isIncorrect: (String) -> Boolean = { false },
 ) {
     var input by remember { mutableStateOf("") }
+    var showIncorrect by remember { mutableStateOf(false) }
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier,
@@ -57,6 +59,14 @@ fun PinEntry(
         )
         PinArrowRow(Modifier.align(Alignment.CenterHorizontally))
         PinEntryDots(input.length, Modifier.align(Alignment.CenterHorizontally))
+        if (showIncorrect) {
+            Text(
+                text = stringResource(R.string.incorrect),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+        }
 
         TextButton(
             onClick = onClickServerAuth,
@@ -85,7 +95,9 @@ fun PinEntry(
                                     else -> return@onKeyEvent false
                                 }
                             onTextChange.invoke(str)
-                            input = str
+                            // Start over, instead of adding to an entry that can't become right anymore
+                            showIncorrect = isIncorrect(str)
+                            input = if (showIncorrect) "" else str
                             return@onKeyEvent true
                         } else {
                             return@onKeyEvent false
@@ -230,6 +242,7 @@ fun PinEntryDialog(
     onDismissRequest: () -> Unit,
     onTextChange: (String) -> Unit,
     onClickServerAuth: () -> Unit,
+    isIncorrect: (String) -> Boolean = { false },
 ) {
     BasicDialog(
         onDismissRequest = onDismissRequest,
@@ -237,6 +250,7 @@ fun PinEntryDialog(
         PinEntry(
             onTextChange = onTextChange,
             onClickServerAuth = onClickServerAuth,
+            isIncorrect = isIncorrect,
             modifier = Modifier.padding(16.dp),
         )
     }

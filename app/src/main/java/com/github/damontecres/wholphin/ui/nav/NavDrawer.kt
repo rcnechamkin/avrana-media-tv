@@ -673,7 +673,7 @@ fun NavigationDrawerScope.NavItem(
                 }
 
                 NavDrawerItem.Discover -> {
-                    R.string.fa_magnifying_glass_plus
+                    R.string.fa_compass
                 }
 
                 is ServerNavDrawerItem -> {

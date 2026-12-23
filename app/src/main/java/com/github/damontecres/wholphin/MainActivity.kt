@@ -579,13 +579,15 @@ class MainActivityViewModel
         private suspend fun handleAppUpgrade() {
             val needUpgrade = appUpgradeHandler.needUpgrade()
             if (needUpgrade) {
-                showToast(
-                    context,
-                    context.getString(
-                        R.string.updated_toast,
-                        appUpgradeHandler.currentVersion.toString(),
-                    ),
-                )
+                if (!appUpgradeHandler.isNewInstall()) {
+                    showToast(
+                        context,
+                        context.getString(
+                            R.string.updated_toast,
+                            appUpgradeHandler.currentVersion.toString(),
+                        ),
+                    )
+                }
                 appUpgradeHandler.run()
             }
             appUpgradeHandler.copySubfont(false)

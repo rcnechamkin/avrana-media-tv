@@ -56,6 +56,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.ui.components.BasicDialog
@@ -105,7 +106,8 @@ private fun SwitchServerContentInternal(
     val resources = LocalResources.current
     val focusRequesters =
         remember(state.servers.size) { List(state.servers.size + 1) { FocusRequester() } }
-    var showAddServer by remember { mutableStateOf(false) }
+    // With a preset server, go straight to the list it is in instead of an empty page
+    var showAddServer by remember { mutableStateOf(state.servers.isEmpty() && BuildConfig.PRESET_SERVER_URL.isNotBlank()) }
     var showDeleteDialog by remember { mutableStateOf<JellyfinServer?>(null) }
     var focusedIndex by rememberInt(0)
     Box(

@@ -30,7 +30,7 @@ All branding is a product flavor with its own source set, so upstream files are 
 
 Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the
 `wholphin://` deep-link scheme, and the Jellyfin display-preferences client key `Wholphin` (renaming it would drop
-server-side home settings). The "Wholphin Default"/"Wholphin Compact" home-row preset names are left as upstream's.
+server-side home settings). The home-row presets are named "Avrana Default" and "Avrana Compact".
 
 ## Brand assets
 

@@ -3,4 +3,7 @@
     <string name="app_name" translatable="false">Avrana Media</string>
     <string name="app_name_long" translatable="false">Avrana Media</string>
     <string name="updated_toast">Avrana Media updated to %s</string>
+    <string name="display_preset_default">Avrana Default</string>
+    <string name="display_preset_compact">Avrana Compact</string>
+    <string name="quick_connect_instructions">On your phone or computer, open Avrana, go to Me &gt; Settings &gt; Apps &gt; Quick Connect, and enter this code</string>
 </resources>

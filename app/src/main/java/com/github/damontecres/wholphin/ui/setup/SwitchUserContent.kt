@@ -244,7 +244,7 @@ fun SwitchUserContent(
                         }
                     } else if (state.quickConnectStatus != null) {
                         Text(
-                            text = "Use Quick Connect on your device to authenticate to ${server.name ?: server.url}",
+                            text = stringResource(R.string.quick_connect_instructions, server.name ?: server.url),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             textAlign = TextAlign.Center,
@@ -389,6 +389,7 @@ fun SwitchUserContent(
                     trySwitchUser(user)
                 }
             },
+            isIncorrect = { it != user.pin && it.length >= user.pin.orEmpty().length },
         )
     }
 }
