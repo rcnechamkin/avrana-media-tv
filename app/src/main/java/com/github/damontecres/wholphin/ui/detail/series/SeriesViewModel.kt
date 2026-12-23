@@ -496,7 +496,7 @@ class SeriesViewModel
             seasonId: UUID,
             played: Boolean,
         ) = viewModelScope.launch(WholphinDispatchers.IO + ExceptionHandler()) {
-            setWatched(seasonId, played, null)
+            favoriteWatchManager.setWatched(seasonId, played)
             updateSeries()
         }
 

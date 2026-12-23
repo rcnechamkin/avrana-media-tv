@@ -5,8 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -32,6 +34,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -46,8 +49,10 @@ import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrService
+import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.Cards
+import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.ItemRowFields
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
@@ -495,15 +500,36 @@ fun PersonHeader(
         horizontalArrangement = Arrangement.spacedBy(32.dp),
         modifier = modifier.bringIntoViewRequester(bringIntoViewRequester),
     ) {
-        AsyncImage(
-            model = imageUrl,
-            contentDescription = name,
-            modifier =
-                Modifier
+        var imageError by remember(imageUrl) { mutableStateOf(false) }
+        if (imageUrl != null && !imageError) {
+            AsyncImage(
+                model = imageUrl,
+                contentDescription = name,
+                onError = { imageError = true },
+                modifier =
+                    Modifier
 //                    .fillMaxWidth(.25f)
-                    .weight(1f)
-                    .clip(RoundedCornerShape(10)),
-        )
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10)),
+            )
+        } else {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .aspectRatio(AspectRatios.TALL)
+                        .clip(RoundedCornerShape(10))
+                        .background(MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Text(
+                    text = stringResource(R.string.fa_user),
+                    fontFamily = FontAwesome,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 64.sp,
+                )
+            }
+        }
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier =
@@ -587,18 +613,20 @@ fun PersonHeader(
                     bringIntoViewRequester.bringIntoView()
                 }
             }
-            OverviewText(
-                overview = overview ?: "",
-                maxLines = 3,
-                onClick = overviewOnClick,
-                interactionSource = interactionSource,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+            if (overview.isNotNullOrBlank()) {
+                OverviewText(
+                    overview = overview,
+                    maxLines = 3,
+                    onClick = overviewOnClick,
+                    interactionSource = interactionSource,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
             ExpandableFaButton(
                 title = if (favorite) R.string.remove_favorite else R.string.add_favorite,
                 iconStringRes = R.string.fa_heart,
                 onClick = favoriteOnClick,
-                iconColor = if (favorite) Color.Red else Color.Unspecified,
+                iconColor = if (favorite) AppColors.Favorite else Color.Unspecified,
                 interactionSource = buttonInteractionSource,
                 modifier = Modifier,
             )

@@ -41,6 +41,9 @@ import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +51,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.artistApi
@@ -91,6 +95,7 @@ class SearchViewModel
         val position = MutableStateFlow(RowColumn(0, 0))
 
         private var currentQuery: String? = null
+        private var searchJob: Job? = null
         private var combinedMode = false
 
         private val _programDialogState = MutableStateFlow(ProgramDialogState())
@@ -188,6 +193,11 @@ class SearchViewModel
             }
             currentQuery = query
             combinedMode = combined
+            // Otherwise a slow answer to an older query could replace the newer results
+            searchJob?.cancel()
+            val job = SupervisorJob(viewModelScope.coroutineContext.job)
+            searchJob = job
+            val scope = CoroutineScope(viewModelScope.coroutineContext + job)
             if (query.isNotNullOrBlank()) {
                 _state.update {
                     it.copy(
@@ -201,13 +211,13 @@ class SearchViewModel
                     )
                 }
                 if (combined) {
-                    searchCombined(query)
+                    scope.searchCombined(query)
                 } else {
                     state.value.includedSearchableTypes.forEach { type ->
-                        searchType(query, type)
+                        scope.searchType(query, type)
                     }
                 }
-                searchSeerr(query)
+                scope.searchSeerr(query)
             } else {
                 _state.update {
                     it.copy(
@@ -218,16 +228,17 @@ class SearchViewModel
                                 }
                             },
                         combinedResults = SearchResult.NoQuery,
+                        seerrResults = SearchResult.NoQuery,
                     )
                 }
             }
         }
 
-        private fun searchType(
+        private fun CoroutineScope.searchType(
             query: String,
             type: BaseItemKind,
         ) {
-            viewModelScope.launchIO {
+            launchIO {
                 try {
                     val items: List<BaseItem> =
                         when (type) {
@@ -291,8 +302,8 @@ class SearchViewModel
             }
         }
 
-        private fun searchCombined(query: String) {
-            viewModelScope.launch(ExceptionHandler() + WholphinDispatchers.IO) {
+        private fun CoroutineScope.searchCombined(query: String) {
+            launch(ExceptionHandler() + WholphinDispatchers.IO) {
                 try {
                     Timber.v("Starting searchCombined")
                     val request =
@@ -315,6 +326,8 @@ class SearchViewModel
                         )
                     Timber.v("searchCombined complete %s results", sorted.size)
                     _state.update { it.copy(combinedResults = SearchResult.Success(sorted)) }
+                } catch (ex: CancellationException) {
+                    throw ex
                 } catch (ex: Exception) {
                     Timber.e(ex, "Exception in combined search")
                     _state.update { it.copy(combinedResults = SearchResult.Error(ex)) }
@@ -342,16 +355,23 @@ class SearchViewModel
             }
         }
 
-        private fun searchSeerr(query: String) {
-            viewModelScope.launchIO {
+        private fun CoroutineScope.searchSeerr(query: String) {
+            launchIO {
                 if (seerrActive.first() && state.value.discoverEnabled) {
                     _state.update { it.copy(seerrResults = SearchResult.Searching) }
-                    val results =
-                        seerrService
-                            .search(query)
-                            .map { seerrService.createDiscoverItem(it) }
-                            .filter { it.type == SeerrItemType.MOVIE || it.type == SeerrItemType.TV }
-                    _state.update { it.copy(seerrResults = SearchResult.SuccessSeerr(results)) }
+                    try {
+                        val results =
+                            seerrService
+                                .search(query)
+                                .map { seerrService.createDiscoverItem(it) }
+                                .filter { it.type == SeerrItemType.MOVIE || it.type == SeerrItemType.TV }
+                        _state.update { it.copy(seerrResults = SearchResult.SuccessSeerr(results)) }
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.e(ex, "Exception searching Discover")
+                        _state.update { it.copy(seerrResults = SearchResult.Error(ex)) }
+                    }
                 }
             }
         }
@@ -387,7 +407,7 @@ class SearchViewModel
                     if (combinedMode) {
                         state.value.combinedResults
                     } else {
-                        state.value.includedSearchableTypes.getOrNull(position.row)?.let {
+                        state.value.includedSearchableTypes.getOrNull(position.row - RESULTS_START)?.let {
                             state.value.results[it]
                         }
                     } ?: return
@@ -415,7 +435,7 @@ class SearchViewModel
                             )
                         }
                     } else {
-                        state.value.includedSearchableTypes.getOrNull(position.row)?.let { type ->
+                        state.value.includedSearchableTypes.getOrNull(position.row - RESULTS_START)?.let { type ->
                             state.value.results[type] = newList
                         }
                     }

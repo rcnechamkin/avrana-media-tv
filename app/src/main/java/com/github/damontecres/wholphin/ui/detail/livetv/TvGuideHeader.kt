@@ -41,7 +41,7 @@ fun TvGuideHeader(
             horizontalAlignment = Alignment.Start,
         ) {
             TitleOrLogo(
-                title = program?.name ?: program?.id.toString(),
+                title = program?.name ?: "",
                 logoImageUrl = null,
                 showLogo = false,
                 modifier =

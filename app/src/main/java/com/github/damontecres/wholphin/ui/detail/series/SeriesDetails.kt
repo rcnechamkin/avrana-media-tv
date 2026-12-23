@@ -48,6 +48,7 @@ import com.github.damontecres.wholphin.data.model.Trailer
 import com.github.damontecres.wholphin.data.model.studioNames
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.TrailerService
+import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.RequestOrRestoreFocus
 import com.github.damontecres.wholphin.ui.cards.ExtrasRow
@@ -120,7 +121,7 @@ fun SeriesDetails(
                         // Confirm if marking whole series
                         showWatchConfirmation = true
                     } else {
-                        viewModel.setWatched(itemId, watched, null)
+                        viewModel.setSeasonWatched(itemId, watched)
                     }
                 },
                 onClickFavorite = { itemId, favorite ->
@@ -429,7 +430,7 @@ fun SeriesDetailsContent(
                             title = if (favorite) R.string.remove_favorite else R.string.add_favorite,
                             iconStringRes = R.string.fa_heart,
                             onClick = favoriteOnClick,
-                            iconColor = if (favorite) Color.Red else Color.Unspecified,
+                            iconColor = if (favorite) AppColors.Favorite else Color.Unspecified,
                             modifier =
                                 Modifier.onFocusChanged {
                                     if (it.isFocused) {

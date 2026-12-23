@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
@@ -72,12 +73,11 @@ import com.github.damontecres.wholphin.ui.detail.CardGridItem
 import com.github.damontecres.wholphin.ui.detail.GridItemDetails
 import com.github.damontecres.wholphin.ui.detail.livetv.ProgramDialog
 import com.github.damontecres.wholphin.ui.nav.Destination
-import com.github.damontecres.wholphin.ui.onMain
 import com.github.damontecres.wholphin.ui.titleStringRes
 import com.github.damontecres.wholphin.ui.tryRequestFocus
-import com.github.damontecres.wholphin.util.WholphinDispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import org.jellyfin.sdk.model.api.BaseItemKind
 import timber.log.Timber
 import kotlin.time.Duration.Companion.milliseconds
@@ -139,6 +139,7 @@ fun SearchPage(
     fun triggerImmediateSearch(searchQuery: String) {
         immediateSearchQuery = searchQuery
         searchClicked = true
+        setPosition(RowColumn(SEARCH_ROW, 0))
         viewModel.search(searchQuery, combinedMode)
     }
 
@@ -210,39 +211,26 @@ fun SearchPage(
     ) {
         if (!searchClicked || position.row > TAB_ROW) return@LaunchedEffect
 
-        withContext(WholphinDispatchers.IO) {
-            // Want to focus on the first successful row after all the ones before it are finished searching
-            val results =
-                if (isLibraryTab) {
-                    if (combinedMode) {
-                        listOf(state.combinedResults)
-                    } else {
-                        state.includedSearchableTypes.map { state.results[it] }
+        // Results are filled in one type at a time, so wait for the first one with something to focus on
+        val targetRow =
+            snapshotFlow {
+                if (isLibraryTab && !combinedMode) {
+                    val results = state.includedSearchableTypes.map { state.results[it] }
+                    val discover = state.seerrResults.takeIf { seerrActive && state.discoverEnabled }
+                    firstResultsIndex(results + discover)?.let {
+                        if (it < results.size) RESULTS_START + it else SEERR_ROW
                     }
+                } else if (isLibraryTab) {
+                    COMBINED_ROW.takeIf { firstResultsIndex(listOf(state.combinedResults)) != null }
                 } else {
-                    listOf(state.seerrResults)
+                    SEERR_ROW.takeIf { firstResultsIndex(listOf(state.seerrResults)) != null }
                 }
-            val firstSuccess =
-                results.indexOfFirst { it is SearchResult.Success || it is SearchResult.SuccessSeerr }
-            if (firstSuccess >= 0) {
-                val anyBeforeSearching =
-                    results.subList(0, firstSuccess).any { it is SearchResult.Searching }
-                if (!anyBeforeSearching) {
-                    val targetRow =
-                        if (isLibraryTab) {
-                            if (combinedMode) {
-                                COMBINED_ROW
-                            } else {
-                                firstSuccess
-                            }
-                        } else {
-                            SEERR_ROW
-                        }
-//                    setPosition(RowColumn(targetRow, 0))
-                    onMain { focusRequesters.getOrNull(targetRow)?.tryRequestFocus() }
-                }
-            }
-        }
+            }.filterNotNull().first()
+        // Give the row a moment to be drawn
+        delay(100.milliseconds)
+        if (position.row <= TAB_ROW) focusRequesters.getOrNull(targetRow)?.tryRequestFocus()
+        // Only once per search, or results that arrive later would pull focus back here
+        searchClicked = false
     }
 
     val tabs =
@@ -747,6 +735,34 @@ fun SearchRowResult(
             }
         }
     }
+}
+
+internal val SearchResult?.isEmptySuccess: Boolean
+    get() =
+        when (this) {
+            is SearchResult.Success -> items.isEmpty()
+            is SearchResult.SuccessSeerr -> items.isEmpty()
+            else -> false
+        }
+
+/**
+ * The first of the results with any items, or null while there are none or an earlier one is still being searched
+ */
+internal fun firstResultsIndex(results: List<SearchResult?>): Int? {
+    results.forEachIndexed { index, result ->
+        when (result) {
+            is SearchResult.Success, is SearchResult.SuccessSeerr -> {
+                if (!result.isEmptySuccess) return index
+            }
+
+            SearchResult.Searching -> {
+                return null
+            }
+
+            is SearchResult.Error, SearchResult.NoQuery, null -> {}
+        }
+    }
+    return null
 }
 
 @Composable
