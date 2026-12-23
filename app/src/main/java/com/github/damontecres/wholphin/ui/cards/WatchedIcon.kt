@@ -47,6 +47,7 @@ fun WatchedIconBackground(): Color =
         AppThemeColors.BOLD_BLUE,
         AppThemeColors.RED,
         AppThemeColors.BROWN,
+        AppThemeColors.AVRANA,
         -> MaterialTheme.colorScheme.border.copy(alpha = 1f)
 
         AppThemeColors.OLED_BLACK -> MaterialTheme.colorScheme.secondaryContainer
@@ -64,7 +65,11 @@ fun WatchedIconColor(): Color =
         AppThemeColors.OLED_BLACK,
         AppThemeColors.RED,
         AppThemeColors.BROWN,
-        -> Color.White // MaterialTheme.colorScheme.onSurface
+        -> Color.White
+
+        // MaterialTheme.colorScheme.onSurface
+
+        AppThemeColors.AVRANA -> MaterialTheme.colorScheme.inverseOnSurface
     }
 
 @PreviewTvSpec

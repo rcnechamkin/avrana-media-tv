@@ -67,6 +67,7 @@ fun CollectionButtons(
                     resume = Duration.ZERO,
                     icon = Icons.Default.PlayArrow,
                     onClick = { onClickPlayAll.invoke(false) },
+                    mainAction = true,
                     modifier = Modifier.focusRequester(firstFocus),
                 )
             }

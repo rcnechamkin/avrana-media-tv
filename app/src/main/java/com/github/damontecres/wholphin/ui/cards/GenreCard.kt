@@ -27,10 +27,12 @@ import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.components.Genre
 import com.github.damontecres.wholphin.ui.setup.rememberIdColor
+import com.github.damontecres.wholphin.ui.theme.LocalTheme
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import java.util.UUID
 
@@ -61,7 +63,13 @@ fun GenreCard(
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val background = rememberIdColor(genreId).copy(alpha = .6f)
+    val isAvrana = LocalTheme.current == AppThemeColors.AVRANA
+    val background =
+        if (isAvrana) {
+            MaterialTheme.colorScheme.background
+        } else {
+            rememberIdColor(genreId)
+        }.copy(alpha = .6f)
     Card(
         modifier = modifier,
         onClick = onClick,
@@ -69,7 +77,7 @@ fun GenreCard(
         interactionSource = interactionSource,
         colors =
             CardDefaults.colors(
-                containerColor = Color.Transparent,
+                containerColor = if (isAvrana) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
             ),
     ) {
         Box(
@@ -106,7 +114,7 @@ fun GenreCard(
             ) {
                 Text(
                     text = name ?: "",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (isAvrana) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,

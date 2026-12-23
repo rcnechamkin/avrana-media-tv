@@ -130,6 +130,7 @@ enum AppThemeColors {
   OLED_BLACK = 5;
   RED = 6;
   BROWN = 7;
+  AVRANA = 8;
 }
 
 enum EdgeStyle{

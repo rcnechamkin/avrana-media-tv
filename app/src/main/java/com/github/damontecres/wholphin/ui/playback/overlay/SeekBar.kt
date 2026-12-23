@@ -44,10 +44,12 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
+import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.playback.ControllerViewState
 import com.github.damontecres.wholphin.ui.playback.calculateSeekAccelerationMultiplier
 import com.github.damontecres.wholphin.ui.playback.isDpadLeft
 import com.github.damontecres.wholphin.ui.playback.isDpadRight
+import com.github.damontecres.wholphin.ui.theme.LocalTheme
 import kotlinx.coroutines.FlowPreview
 import timber.log.Timber
 import kotlin.time.Duration
@@ -201,6 +203,10 @@ private fun SeekBarDisplay(
 ) {
     val color = MaterialTheme.colorScheme.border
     val onSurface = MaterialTheme.colorScheme.onSurface
+    // Avrana's played part is as light as onSurface, so the parts behind it have to be darker to tell them apart
+    val isAvrana = LocalTheme.current == AppThemeColors.AVRANA
+    val trackAlpha = if (isAvrana) .2f else .25f
+    val bufferedAlpha = if (isAvrana) .35f else .65f
 
     val isFocused by interactionSource.collectIsFocusedAsState()
     var leftHandledByRepeat by remember { mutableStateOf(false) }
@@ -285,14 +291,14 @@ private fun SeekBarDisplay(
                 val xStart = yOffset // Accounts for rounded ends extending past the canvas bounds
                 val progressEnd = size.width.times(progress).coerceIn(0f, size.width - xStart)
                 drawLine(
-                    color = onSurface.copy(alpha = 0.25f),
+                    color = onSurface.copy(alpha = trackAlpha),
                     start = Offset(x = xStart, y = yOffset),
                     end = Offset(x = size.width - xStart, y = yOffset),
                     strokeWidth = size.height,
                     cap = StrokeCap.Round,
                 )
                 drawLine(
-                    color = onSurface.copy(alpha = .65f),
+                    color = onSurface.copy(alpha = bufferedAlpha),
                     start = Offset(x = xStart, y = yOffset),
                     end =
                         Offset(

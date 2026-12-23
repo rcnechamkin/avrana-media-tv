@@ -19,6 +19,7 @@ import com.github.damontecres.wholphin.data.model.RememberedTab
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoice
 import com.github.damontecres.wholphin.preferences.AppPreference
 import com.github.damontecres.wholphin.preferences.AppPreferences
+import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.preferences.CardInterfacePreferences
 import com.github.damontecres.wholphin.preferences.CardPreferences
 import com.github.damontecres.wholphin.preferences.ExperimentalPreference
@@ -128,6 +129,11 @@ class AppUpgradeHandler
                     Version.fromString(newUpstreamVersion),
                     appPreferences,
                 )
+                if (BuildConfig.AVRANA_THEME && !prefs.getBoolean(AVRANA_THEME_APPLIED_KEY, false)) {
+                    // Purple was the default before the Avrana theme existed. Once only, so it can be chosen again.
+                    appPreferences.updateData { it.withAvranaTheme() }
+                    prefs.edit(true) { putBoolean(AVRANA_THEME_APPLIED_KEY, true) }
+                }
             } catch (ex: Exception) {
                 Timber.e(ex, "Exception during app upgrade")
             }
@@ -164,6 +170,17 @@ class AppUpgradeHandler
             const val VERSION_NAME_CURRENT_KEY = "version.current.name"
             const val VERSION_CODE_CURRENT_KEY = "version.current.code"
             const val UPSTREAM_VERSION_KEY = "version.current.upstream"
+            const val AVRANA_THEME_APPLIED_KEY = "avrana.theme.applied"
+
+            /**
+             * Replaces the old default theme with Avrana's. Any other theme was a choice, so it stays.
+             */
+            fun AppPreferences.withAvranaTheme(): AppPreferences =
+                if (interfacePreferences.appThemeColors == AppThemeColors.PURPLE) {
+                    updateInterfacePreferences { appThemeColors = AppThemeColors.AVRANA }
+                } else {
+                    this
+                }
         }
 
         /**

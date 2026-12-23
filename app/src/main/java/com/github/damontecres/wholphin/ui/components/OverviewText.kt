@@ -20,8 +20,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.playOnClickSound
 import com.github.damontecres.wholphin.ui.playSoundOnFocus
+import com.github.damontecres.wholphin.ui.theme.LocalTheme
 
 /**
  * Show the overview text for an item. Uses a fixed size and allows for clicking.
@@ -40,7 +42,11 @@ fun OverviewText(
     val isFocused = interactionSource.collectIsFocusedAsState().value
     val bgColor =
         if (isFocused) {
-            MaterialTheme.colorScheme.onPrimary.copy(alpha = .4f)
+            if (LocalTheme.current == AppThemeColors.AVRANA) {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = .14f)
+            } else {
+                MaterialTheme.colorScheme.onPrimary.copy(alpha = .4f)
+            }
         } else {
             Color.Unspecified
         }

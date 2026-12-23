@@ -781,11 +781,17 @@ fun navItemColor(
                     AppThemeColors.BOLD_BLUE,
                     AppThemeColors.OLED_BLACK,
                     -> MaterialTheme.colorScheme.primary
+
+                    AppThemeColors.AVRANA -> MaterialTheme.colorScheme.inverseOnSurface
                 }
             }
 
             selected -> {
-                MaterialTheme.colorScheme.border
+                if (theme == AppThemeColors.AVRANA) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.border
+                }
             }
 
             focused -> {

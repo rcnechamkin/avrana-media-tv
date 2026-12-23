@@ -38,13 +38,16 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrItemType
+import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.enableMarquee
+import com.github.damontecres.wholphin.ui.theme.LocalTheme
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
+import com.github.damontecres.wholphin.ui.theme.colors.AvranaPalette
 import kotlinx.coroutines.delay
 
 @Composable
@@ -139,15 +142,11 @@ fun DiscoverItemCard(
                     }
                 }
                 if (showOverlay) {
+                    val isAvrana = LocalTheme.current == AppThemeColors.AVRANA
                     val color =
-                        remember(item?.type) {
-                            when (item?.type) {
-                                SeerrItemType.MOVIE -> AppColors.Discover.Blue
-                                SeerrItemType.TV -> AppColors.Discover.Purple
-                                SeerrItemType.PERSON -> AppColors.Discover.Green
-                                SeerrItemType.UNKNOWN -> Color.Black
-                                null -> Color.Black
-                            }.copy(alpha = .8f)
+                        remember(item?.type, isAvrana) {
+                            val typeColor = if (isAvrana) AvranaPalette.Ink else discoverTypeColor(item?.type)
+                            typeColor.copy(alpha = .8f)
                         }
                     val text =
                         remember(item?.type) {
@@ -163,6 +162,7 @@ fun DiscoverItemCard(
                         Text(
                             text = pluralStringResource(it, 1),
                             style = MaterialTheme.typography.bodySmall,
+                            color = if (isAvrana) AvranaPalette.Cream else Color.Unspecified,
                             fontSize = 10.sp,
                             modifier =
                                 Modifier
@@ -206,18 +206,28 @@ fun DiscoverItemCard(
     }
 }
 
+private fun discoverTypeColor(type: SeerrItemType?): Color =
+    when (type) {
+        SeerrItemType.MOVIE -> AppColors.Discover.Blue
+        SeerrItemType.TV -> AppColors.Discover.Purple
+        SeerrItemType.PERSON -> AppColors.Discover.Green
+        SeerrItemType.UNKNOWN, null -> Color.Black
+    }
+
 @Composable
 fun PendingIndicator(modifier: Modifier = Modifier) {
+    val isAvrana = LocalTheme.current == AppThemeColors.AVRANA
+    val color = if (isAvrana) AvranaPalette.Yellow else AppColors.Discover.Yellow
     Box(
         modifier =
             modifier
                 .padding(4.dp)
                 .border(
                     width = .5.dp,
-                    color = AppColors.Discover.Yellow,
+                    color = color,
                     shape = CircleShape,
                 ).background(
-                    color = Color.White.copy(alpha = .85f),
+                    color = (if (isAvrana) AvranaPalette.Ink else Color.White).copy(alpha = .85f),
                     shape = CircleShape,
                 ).size(16.dp),
     ) {
@@ -225,7 +235,7 @@ fun PendingIndicator(modifier: Modifier = Modifier) {
             text = stringResource(R.string.fa_bell),
             fontFamily = FontAwesome,
             fontSize = 10.sp,
-            color = AppColors.Discover.Yellow,
+            color = color,
             modifier = Modifier.align(Alignment.Center),
         )
     }

@@ -49,17 +49,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.ButtonDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.Trailer
+import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.data.ChooseVersionParams
 import com.github.damontecres.wholphin.ui.data.SortAndDirection
 import com.github.damontecres.wholphin.ui.ifElse
+import com.github.damontecres.wholphin.ui.theme.LocalTheme
 import com.github.damontecres.wholphin.ui.theme.PreviewInteractionSource
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import com.github.damontecres.wholphin.ui.tryRequestFocus
@@ -117,6 +120,7 @@ fun ExpandablePlayButtons(
                 resume = resumePosition,
                 icon = Icons.Default.PlayArrow,
                 onClick = playOnClick,
+                mainAction = true,
                 modifier =
                     Modifier
                         .onFocusChanged(buttonOnFocusChanged)
@@ -232,6 +236,8 @@ val MinButtonSize = 40.dp
  * An icon button typically used in a row for playing media
  *
  * Only shows the icon until focused when it expands to show the title
+ *
+ * @param mainAction whether this is the page's main button, which stands out in the Avrana theme
  */
 @Composable
 fun ExpandablePlayButton(
@@ -243,6 +249,7 @@ fun ExpandablePlayButton(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     mirrorIcon: Boolean = false,
     enabled: Boolean = true,
+    mainAction: Boolean = false,
 ) = ExpandablePlayButton(
     title = title,
     resume = resume,
@@ -260,6 +267,7 @@ fun ExpandablePlayButton(
     modifier = modifier,
     interactionSource = interactionSource,
     enabled = enabled,
+    mainAction = mainAction,
 )
 
 @Composable
@@ -272,6 +280,7 @@ fun ExpandablePlayButton(
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     mirrorIcon: Boolean = false,
     enabled: Boolean = true,
+    mainAction: Boolean = false,
 ) = ExpandablePlayButton(
     title = title,
     resume = resume,
@@ -289,6 +298,7 @@ fun ExpandablePlayButton(
     modifier = modifier,
     interactionSource = interactionSource,
     enabled = enabled,
+    mainAction = mainAction,
 )
 
 @Composable
@@ -300,11 +310,22 @@ fun ExpandablePlayButton(
     modifier: Modifier = Modifier,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     enabled: Boolean = true,
+    mainAction: Boolean = false,
 ) {
     val isFocused = interactionSource.collectIsFocusedAsState().value
     Button(
         onClick = { onClick.invoke(resume) },
         enabled = enabled,
+        colors =
+            if (mainAction && LocalTheme.current == AppThemeColors.AVRANA) {
+                // The web app's one yellow button. Focused, it turns Cream like every other button.
+                ButtonDefaults.colors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
+            } else {
+                ButtonDefaults.colors()
+            },
         modifier =
             modifier.requiredSizeIn(
                 minWidth = MinButtonSize,

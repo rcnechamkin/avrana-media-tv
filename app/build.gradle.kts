@@ -87,6 +87,7 @@ configure<ApplicationExtension> {
         buildConfigField("String", "PRESET_SERVER_URL", "\"\"")
         buildConfigField("String", "PRESET_SERVER_NAME", "\"\"")
         buildConfigField("boolean", "UPDATE_PROMPT", "false")
+        buildConfigField("boolean", "AVRANA_THEME", "false")
         buildConfigField("String", "RELEASE_TAG_PREFIX", "\"v\"")
         // Only set by flavors with their own version numbers
         buildConfigField("String", "UPSTREAM_VERSION", "\"\"")
@@ -189,6 +190,8 @@ configure<ApplicationExtension> {
             buildConfigField("String", "PRESET_SERVER_NAME", "\"Avrana Media\"")
             // Ask "Install / Later" at app start instead of a passing toast
             buildConfigField("boolean", "UPDATE_PROMPT", "true")
+            // Start in the Avrana theme (the web app's colors) instead of upstream's purple
+            buildConfigField("boolean", "AVRANA_THEME", "true")
             // The fork also carries upstream's vX.Y.Z tags, so Avrana releases are tagged avrana-vX.Y.Z
             buildConfigField("String", "RELEASE_TAG_PREFIX", "\"avrana-v\"")
             // App upgrade steps are keyed by upstream versions, not by avrana/VERSION

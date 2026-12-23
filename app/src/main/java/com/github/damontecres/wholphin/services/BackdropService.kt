@@ -14,6 +14,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.request.bitmapConfig
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.preferences.AppPreferences
@@ -214,10 +215,17 @@ class BackdropService
                 // This ensures we get cool tones (blue/purple) for top-left when available
                 val secondaryColor =
                     when {
+                        // Avrana: use the picture's own main color, rather than looking for a blue or purple one
+                        BuildConfig.AVRANA_THEME -> vibrant ?: muted
+
                         vibrant != null && vibrant.coolColor -> vibrant
+
                         muted != null && muted.coolColor -> muted
+
                         vibrant != null -> vibrant
+
                         muted != null -> muted
+
                         else -> null
                     }.let { toColor(it, .4f) }
 

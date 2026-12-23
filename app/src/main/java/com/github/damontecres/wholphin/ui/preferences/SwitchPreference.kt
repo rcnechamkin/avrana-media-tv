@@ -87,5 +87,17 @@ fun SwitchColors(): SwitchColors {
                 uncheckedThumbColor = MaterialTheme.colorScheme.onPrimary,
             )
         }
+
+        AppThemeColors.AVRANA -> {
+            // On is Cream like in the web app. The dark edge keeps it visible on a focused (Cream) row.
+            SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.inverseOnSurface,
+                checkedTrackColor = MaterialTheme.colorScheme.inverseSurface,
+                checkedBorderColor = MaterialTheme.colorScheme.inverseOnSurface,
+                uncheckedThumbColor = MaterialTheme.colorScheme.secondary,
+                uncheckedTrackColor = MaterialTheme.colorScheme.background,
+                uncheckedBorderColor = MaterialTheme.colorScheme.borderVariant,
+            )
+        }
     }
 }

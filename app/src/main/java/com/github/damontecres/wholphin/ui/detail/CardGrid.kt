@@ -65,12 +65,14 @@ import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.preferences.AppThemeColors
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.playback.isBackwardButton
 import com.github.damontecres.wholphin.ui.playback.isForwardButton
 import com.github.damontecres.wholphin.ui.playback.isPlayKeyUp
+import com.github.damontecres.wholphin.ui.theme.LocalTheme
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.WholphinDispatchers
@@ -601,8 +603,8 @@ fun AlphabetButtons(
                     // Use border color for selected letter when focused, tertiary for unfocused-selected
                     val color =
                         when {
-                            isCurrentLetter && focused -> MaterialTheme.colorScheme.border
-                            isCurrentLetter -> MaterialTheme.colorScheme.tertiary
+                            isCurrentLetter && focused && LocalTheme.current != AppThemeColors.AVRANA -> MaterialTheme.colorScheme.border
+                            isCurrentLetter && !focused -> MaterialTheme.colorScheme.tertiary
                             focused -> LocalContentColor.current
                             else -> MaterialTheme.colorScheme.onSurface
                         }

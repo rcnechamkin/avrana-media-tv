@@ -641,6 +641,7 @@
         <item>@string/black</item>
         <item>@string/red</item>
         <item>@string/brown</item>
+        <item>@string/avrana_theme</item>
     </string-array>
 
     <string name="skip_ignore">Ignore</string>

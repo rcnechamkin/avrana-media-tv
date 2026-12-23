@@ -384,6 +384,7 @@ fun SeriesDetailsContent(
                                 position = HEADER_ROW
                                 playOnClick.invoke(false)
                             },
+                            mainAction = true,
                             modifier =
                                 Modifier
                                     .focusRequester(playFocusRequester)

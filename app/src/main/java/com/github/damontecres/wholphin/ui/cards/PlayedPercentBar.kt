@@ -71,4 +71,6 @@ private fun playedPercentColor(): Color =
         -> MaterialTheme.colorScheme.tertiary
 
         AppThemeColors.BROWN -> MaterialTheme.colorScheme.primary
+
+        AppThemeColors.AVRANA -> MaterialTheme.colorScheme.border
     }

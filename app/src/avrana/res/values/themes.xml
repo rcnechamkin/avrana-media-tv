@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Avrana theme's background, so the window doesn't change color when the app starts -->
+    <color name="avrana_ink">#121214</color>
+
+    <style name="Theme.Wholphin" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:colorBackground">@color/avrana_ink</item>
+    </style>
+</resources>

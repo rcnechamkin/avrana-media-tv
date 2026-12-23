@@ -8,6 +8,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.datastore.core.DataStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.WholphinApplication
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -28,6 +29,7 @@ import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.roundMinutes
 import com.github.damontecres.wholphin.ui.showToast
+import com.github.damontecres.wholphin.ui.theme.colors.AvranaPalette
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.LoadingState
@@ -687,7 +689,7 @@ enum class ProgramCategory(
 ) {
     KIDS(AppColors.DarkCyan),
     NEWS(AppColors.DarkGreen),
-    MOVIE(AppColors.DarkPurple),
+    MOVIE(if (BuildConfig.AVRANA_THEME) AvranaPalette.Lens else AppColors.DarkPurple),
     SPORTS(AppColors.DarkRed),
     FAKE(null),
 }
