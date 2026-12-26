@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -92,6 +94,13 @@ fun PickContent(
         focusContent = true
         navigateTo(destination)
     }
+    // The button disappears, so what replaces it takes the focus
+    val focusAnd = { onRetry: () -> Unit ->
+        {
+            focusContent = true
+            onRetry()
+        }
+    }
 
     TabbedPage(
         selectedTabIndex = state.minutes?.let { FITS_IN_MINUTES.indexOf(it) + 1 } ?: 0,
@@ -105,7 +114,7 @@ fun PickContent(
     ) { _, tab ->
         val minutes = state.minutes
         if (minutes == null) {
-            LoadedContent(state.pick, focusContent, onAnotherOne) { item ->
+            LoadedContent(state.pick, focusContent, focusAnd(onAnotherOne)) { item ->
                 if (item != null) {
                     SurprisePick(
                         item = item,
@@ -120,7 +129,7 @@ fun PickContent(
                 }
             }
         } else {
-            LoadedContent(state.fits, focusContent, onRetryFits) { items ->
+            LoadedContent(state.fits, focusContent, focusAnd(onRetryFits)) { items ->
                 if (items.isNotEmpty()) {
                     key(minutes) {
                         FittingItems(items, focusContent, leaveTo)
@@ -216,6 +225,41 @@ private fun FittingItems(
     requestFocus: Boolean,
     navigateTo: (Destination) -> Unit,
 ) {
+    var position by rememberSaveable { mutableIntStateOf(0) }
+    var hasFocus by remember { mutableStateOf(false) }
+    // Before the focused card is removed, which takes the focus away
+    val hadFocus = remember(items.size) { hasFocus }
+    // The grid can't focus another card once its focused one is gone, so that takes a new grid
+    var generation by remember { mutableIntStateOf(0) }
+    var focusGrid by remember { mutableStateOf(requestFocus) }
+    LaunchedEffect(items.size) {
+        if (position > items.lastIndex) {
+            position = items.lastIndex
+            focusGrid = hadFocus
+            generation++
+        }
+    }
+    key(generation) {
+        FittingItemsGrid(
+            items = items,
+            initialPosition = position,
+            requestFocus = focusGrid,
+            onPosition = { position = it },
+            navigateTo = navigateTo,
+            modifier = Modifier.onFocusChanged { hasFocus = it.hasFocus },
+        )
+    }
+}
+
+@Composable
+private fun FittingItemsGrid(
+    items: List<BaseItem>,
+    initialPosition: Int,
+    requestFocus: Boolean,
+    onPosition: (Int) -> Unit,
+    navigateTo: (Destination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val gridFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (requestFocus) gridFocusRequester.tryRequestFocus() }
     CardGrid(
@@ -227,7 +271,9 @@ private fun FittingItems(
         gridFocusRequester = gridFocusRequester,
         showJumpButtons = false,
         showLetterButtons = false,
-        modifier = Modifier.fillMaxSize(),
+        initialPosition = initialPosition,
+        positionCallback = { _, position -> onPosition(position) },
+        modifier = modifier.fillMaxSize(),
         cardContent = { (item, _, onClick, onLongClick, widthPx, mod) ->
             GridCard(
                 item = item,

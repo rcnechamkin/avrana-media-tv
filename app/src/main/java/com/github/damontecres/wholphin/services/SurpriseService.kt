@@ -94,7 +94,8 @@ class SurpriseService
                         excludeItemIds = exclude.toList().takeLast(MAX_EXCLUDED_IDS),
                         sortBy = listOf(ItemSortBy.RANDOM),
                         fields = SlimItemFields,
-                        limit = CANDIDATES,
+                        // Enough to include something new, if there is any, besides the excluded ones not sent
+                        limit = CANDIDATES + (exclude.size - MAX_EXCLUDED_IDS).coerceAtLeast(0),
                         enableTotalRecordCount = false,
                     ),
                 ).content.items

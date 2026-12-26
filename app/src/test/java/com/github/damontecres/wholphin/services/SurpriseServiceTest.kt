@@ -159,4 +159,12 @@ class SurpriseServiceTest {
             pickId()
             assertTrue(requests.last().excludeItemIds!!.isEmpty())
         }
+
+    @Test
+    fun `Something new is found however many were picked before`() =
+        runTest(dispatcher) {
+            unwatched = List(300) { movie() }
+            val excluded = unwatched.take(299).map { it.id }.toSet()
+            repeat(10) { assertEquals(unwatched.last().id, pickId(excluded)) }
+        }
 }
