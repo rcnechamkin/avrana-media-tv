@@ -41,6 +41,7 @@ fun ExpandableDiscoverButtons(
     modifier: Modifier = Modifier,
     pendingOnClick: () -> Unit = {},
     canRequestMore: Boolean = false,
+    canCancelMore: Boolean = false,
 ) {
     val firstFocus = remember { FocusRequester() }
     LazyRow(
@@ -142,6 +143,8 @@ fun ExpandableDiscoverButtons(
                     title = R.string.request,
                     iconStringRes = R.string.fa_download,
                     onClick = {
+                        // The button goes away once every new season is requested
+                        firstFocus.tryRequestFocus()
                         requestOnClick.invoke()
                     },
                     modifier =
@@ -151,7 +154,9 @@ fun ExpandableDiscoverButtons(
             }
         }
 
-        if (canCancel && availability != SeerrAvailability.AVAILABLE) {
+        // Avrana: while a series is available, only the member's own request for more of it can be cancelled
+        val showCancel = if (availability == SeerrAvailability.AVAILABLE) canCancelMore else canCancel
+        if (showCancel) {
             item("cancel") {
                 ExpandablePlayButton(
                     title = R.string.cancel,
@@ -161,7 +166,7 @@ fun ExpandableDiscoverButtons(
                         cancelOnClick.invoke()
                     },
                     resume = Duration.ZERO,
-                    enabled = canCancel,
+                    enabled = showCancel,
                     modifier =
                         Modifier
                             .onFocusChanged(buttonOnFocusChanged),

@@ -53,6 +53,8 @@ All branding is a product flavor with its own source set, so upstream files are 
 - Next-season offer (`NextSeasonOfferService.kt`): after the last episode the library has, a dialog offers to request the next
   season if Seerr lists one that is neither available nor requested, and the member may request. The lookup runs after
   playback has closed, gives up silently after 5 seconds, and "Not now" holds until the app is restarted.
+- On the Discover page of an available series, members can request new seasons and cancel their own request while it is
+  pending. Cancel is only shown if they have exactly one, which is checked again before it is deleted.
 - "Lower quality automatically on weak Wi-Fi" in the advanced playback settings, off by default because it makes the server
   convert the video (`QualityPolicy.kt`): after 3 stalls, or 20 seconds of stalling, within 2 minutes, the stream is requested
   once more with a lower bitrate. This happens at most once per video, never for live TV, and doesn't change the viewer's own

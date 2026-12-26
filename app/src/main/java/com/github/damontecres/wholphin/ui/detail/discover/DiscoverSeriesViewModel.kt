@@ -20,6 +20,7 @@ import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrServerRepository
 import com.github.damontecres.wholphin.services.SeerrService
+import com.github.damontecres.wholphin.ui.equalsNotNull
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
@@ -342,6 +343,7 @@ class DiscoverSeriesViewModel
             _state.update {
                 it.copy(
                     canCancelRequest = canCancel,
+                    ownPendingRequestId = state.value.tvSeries.successValue?.ownPendingRequestId(user?.id),
                     availability = status ?: SeerrAvailability.UNKNOWN,
                 )
             }
@@ -433,7 +435,38 @@ class DiscoverSeriesViewModel
             }
         }
 
+        /** Avrana: cancel the member's own request for more of a series that is available, but not if it was approved meanwhile */
+        private fun cancelOwnPendingRequest(requestId: Int) {
+            viewModelScope.launchIO {
+                val userId = seerrServerRepository.currentUserId.first()
+                try {
+                    val tv = seerrService.api.tvApi.tvTvIdGet(tvId = item.id)
+                    if (tv.ownPendingRequestId(userId) == requestId) {
+                        seerrService.api.requestApi.requestRequestIdDelete(requestId.toString())
+                    } else {
+                        Timber.w("Request %s is no longer pending", requestId)
+                        showToast(context, "An error occurred")
+                    }
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Error cancelling request %s", requestId)
+                    showToast(context, "An error occurred")
+                }
+
+                fetchAndSetItem().await()?.let {
+                    updateSeasonStatus(it)
+                    updateAvailability()
+                }
+            }
+        }
+
         fun cancelRequest(id: Int) {
+            val current = state.value
+            if (current.availability == SeerrAvailability.AVAILABLE) {
+                current.ownPendingRequestId?.let(::cancelOwnPendingRequest)
+                return
+            }
             viewModelScope.launchIO {
                 state.value.tvSeries.successValue?.mediaInfo?.requests?.firstOrNull()?.let {
                     // TODO handle multiple requests? Or just delete self's request?
@@ -462,6 +495,14 @@ class DiscoverSeriesViewModel
         }
     }
 
+/** The only request of this user that is waiting for approval, or null if there is none or it isn't clear which one is meant */
+private fun TvDetails.ownPendingRequestId(userId: Int?): Int? =
+    mediaInfo
+        ?.requests
+        ?.filter { equalsNotNull(it.requestedBy?.id, userId) && it.status == RequestStatus.PENDING.status }
+        ?.singleOrNull()
+        ?.id
+
 data class DiscoverSeriesState(
     val tvSeries: DataLoadingState<TvDetails> = DataLoadingState.Pending,
     val rating: DiscoverRating? = null,
@@ -472,6 +513,7 @@ data class DiscoverSeriesState(
     val similar: List<DiscoverItem> = emptyList(),
     val recommended: List<DiscoverItem> = emptyList(),
     val canCancelRequest: Boolean = false,
+    val ownPendingRequestId: Int? = null,
     val profileLoading: LoadingState = LoadingState.Pending,
     val requestData: SeerrRequestData = SeerrRequestData(),
     val availability: SeerrAvailability = SeerrAvailability.UNKNOWN,

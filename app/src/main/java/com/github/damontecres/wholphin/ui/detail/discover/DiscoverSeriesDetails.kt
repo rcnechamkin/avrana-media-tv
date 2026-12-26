@@ -119,6 +119,7 @@ fun DiscoverSeriesDetails(
                 userConfig = userConfig,
                 rating = state.rating,
                 canCancel = state.canCancelRequest,
+                canCancelMore = state.ownPendingRequestId != null,
                 canRequestMore =
                     (requestEnabled && state.seasons.any { it.isNew }) ||
                         (request4kEnabled && state.seasons4k.any { it.isNew }),
@@ -247,6 +248,7 @@ fun DiscoverSeriesDetailsContent(
     toggleBlocklistOnClick: () -> Unit,
     modifier: Modifier = Modifier,
     canRequestMore: Boolean = false,
+    canCancelMore: Boolean = false,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -310,6 +312,7 @@ fun DiscoverSeriesDetailsContent(
                             canRequest = userConfig.canRequestTv,
                             canRequestMore = canRequestMore,
                             canCancel = canCancel,
+                            canCancelMore = canCancelMore,
                             canManageBlocklist = userConfig.hasPermission(SeerrPermission.MANAGE_BLOCKLIST),
                             trailers = trailers,
                             trailerOnClick = trailerOnClick,
