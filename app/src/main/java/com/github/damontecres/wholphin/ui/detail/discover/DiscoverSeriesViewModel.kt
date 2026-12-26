@@ -435,7 +435,7 @@ class DiscoverSeriesViewModel
             }
         }
 
-        /** Avrana: cancel the member's own request for more of a series that is available, but not if it was approved meanwhile */
+        /** Avrana: cancel the member's own request, but not if it was approved meanwhile */
         private fun cancelOwnPendingRequest(requestId: Int) {
             viewModelScope.launchIO {
                 val userId = seerrServerRepository.currentUserId.first()
@@ -463,10 +463,12 @@ class DiscoverSeriesViewModel
 
         fun cancelRequest(id: Int) {
             val current = state.value
-            if (current.availability == SeerrAvailability.AVAILABLE) {
-                current.ownPendingRequestId?.let(::cancelOwnPendingRequest)
+            // The first request in the list may be someone else's
+            current.ownPendingRequestId?.let {
+                cancelOwnPendingRequest(it)
                 return
             }
+            if (current.availability == SeerrAvailability.AVAILABLE) return
             viewModelScope.launchIO {
                 state.value.tvSeries.successValue?.mediaInfo?.requests?.firstOrNull()?.let {
                     // TODO handle multiple requests? Or just delete self's request?

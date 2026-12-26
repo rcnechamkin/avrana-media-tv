@@ -146,7 +146,10 @@ class DiscoverSeriesDetailsTest {
         seasons = listOf(Season(seasonNumber = 3, status = status.status)),
     )
 
-    private fun show(tv: TvDetails): DiscoverSeriesViewModel {
+    private fun show(
+        tv: TvDetails,
+        availability: SeerrAvailability = SeerrAvailability.AVAILABLE,
+    ): DiscoverSeriesViewModel {
         serverSeries = tv
         val seerrService = mockk<SeerrService>(relaxed = true)
         coEvery { seerrService.api.tvApi.tvTvIdGet(tvId = 42) } answers { serverSeries }
@@ -184,7 +187,7 @@ class DiscoverSeriesDetailsTest {
             }
         }
         rule.waitUntil(5_000) {
-            viewModel.state.value.let { it.seasons.isNotEmpty() && it.availability == SeerrAvailability.AVAILABLE }
+            viewModel.state.value.let { it.seasons.isNotEmpty() && it.availability == availability }
         }
         return viewModel
     }
@@ -267,6 +270,21 @@ class DiscoverSeriesDetailsTest {
         coVerify(exactly = 1) { requestApi.requestRequestIdDelete(any()) }
         coVerify(exactly = 1) { requestApi.requestRequestIdDelete("7") }
         rule.onNode(isFocused()).assertExists()
+    }
+
+    @Test
+    fun `cancelling for a partially available series leaves an older request of someone else alone`() {
+        fun partly(vararg requests: MediaRequest) =
+            series(newSeason).withRequests(*requests).let {
+                it.copy(mediaInfo = it.mediaInfo?.copy(status = SeerrAvailability.PARTIALLY_AVAILABLE.status))
+            }
+        val older = request(id = 5, userId = 2)
+        val viewModel = show(partly(older, request(id = 7, userId = 1)), SeerrAvailability.PARTIALLY_AVAILABLE)
+        coEvery { requestApi.requestRequestIdDelete(any()) } answers { serverSeries = partly(older) }
+        viewModel.cancelRequest(42)
+        waitFor { viewModel.state.value.ownPendingRequestId == null }
+        coVerify(exactly = 1) { requestApi.requestRequestIdDelete(any()) }
+        coVerify(exactly = 1) { requestApi.requestRequestIdDelete("7") }
     }
 
     @Test
