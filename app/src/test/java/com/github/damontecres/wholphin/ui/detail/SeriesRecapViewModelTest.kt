@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.ui.detail
 
 import com.github.damontecres.wholphin.data.model.BaseItem
+import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.test.episode
 import com.github.damontecres.wholphin.test.item
 import com.github.damontecres.wholphin.ui.detail.series.EpisodeList
@@ -16,8 +17,10 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.api.client.ApiClient
@@ -56,6 +59,7 @@ class SeriesRecapViewModelTest {
     private val seasons = (0..3).map { item(BaseItemKind.SEASON).copy(indexNumber = it) }
     private val episodes = mutableMapOf<UUID, List<BaseItemDto>>()
     private val asked = mutableListOf<Int>()
+    private val favoriteWatchManager = mockk<FavoriteWatchManager>(relaxed = true)
 
     @Before
     fun setUp() {
@@ -109,7 +113,7 @@ class SeriesRecapViewModelTest {
                 navigationManager = mockk(relaxed = true),
                 itemPlaybackRepository = mockk(relaxed = true),
                 themeSongPlayer = mockk(relaxed = true),
-                favoriteWatchManager = mockk(relaxed = true),
+                favoriteWatchManager = favoriteWatchManager,
                 peopleFavorites = mockk(relaxed = true),
                 trailerService = mockk(relaxed = true),
                 extrasService = mockk(relaxed = true),
@@ -174,5 +178,29 @@ class SeriesRecapViewModelTest {
             val viewModel = open(season = 1)
             assertEquals((346..350).map { 1 to it }, recap(viewModel, 1, 380))
             assertEquals(1, asked.size)
+        }
+
+    @Test
+    fun `Marking an episode as watched updates the recap of the one focused meanwhile`() =
+        runTest(dispatcher) {
+            season(1, played = IntRange.EMPTY)
+            val viewModel = open(season = 1)
+            val first = episodes.getValue(seasons[1].id).first()
+            coEvery { libraryApi.getItem(first.id) } returns
+                successResponse(first.copy(userData = first.userData!!.copy(played = true)))
+            coEvery { favoriteWatchManager.setWatched(first.id, true) } coAnswers {
+                delay(1_000)
+                mockk()
+            }
+            viewModel.setWatched(first.id, true, 0)
+            val second = BaseItem(episodes.getValue(seasons[1].id)[1])
+            viewModel.lookUpRecap(second, 1)
+            advanceTimeBy(500)
+            assertEquals(second.id, viewModel.state.value.recap.itemId)
+            assertEquals(0, viewModel.state.value.recap.episodes.size)
+
+            advanceUntilIdle()
+            assertEquals(second.id, viewModel.state.value.recap.itemId)
+            assertEquals(listOf(1), viewModel.state.value.recap.episodes.map { it.number })
         }
 }

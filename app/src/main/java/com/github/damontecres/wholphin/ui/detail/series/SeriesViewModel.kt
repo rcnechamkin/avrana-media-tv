@@ -423,6 +423,7 @@ class SeriesViewModel
         ) {
             // It may have been watched since
             previousSeason = null
+            recapTarget = null
             val currentEpisodes = (state.value.episodes as? EpisodeList.Success)
             if (currentEpisodes == null || currentEpisodes.seasonId != seasonId) {
                 _state.update {
@@ -519,6 +520,10 @@ class SeriesViewModel
             if (eps is EpisodeList.Success) {
                 eps.episodes.refreshItem(listIndex, itemId)
                 _state.update { it.copy(episodes = eps) }
+                // The list is the same object, so nobody else notices that what was watched has changed
+                withContext(WholphinDispatchers.Main) {
+                    recapTarget?.let { (item, index) -> lookUpRecap(item, index) }
+                }
             }
             // Kind of hack to ensure the backdrop is reloaded if needed
             state.value.series.successValue
@@ -648,6 +653,9 @@ class SeriesViewModel
 
         private var recapJob: Job? = null
 
+        /** The episode that [lookUpRecap] was last called for and its index */
+        private var recapTarget: Pair<BaseItem, Int>? = null
+
         /** The episodes of the season before the one with this number */
         @Volatile
         private var previousSeason: Pair<Int, List<BaseItem>>? = null
@@ -660,6 +668,7 @@ class SeriesViewModel
             listIndex: Int,
         ) {
             recapJob?.cancel()
+            recapTarget = item to listIndex
             val episodes = (state.value.episodes as? EpisodeList.Success)?.episodes ?: return
             recapJob =
                 viewModelScope.launchIO {

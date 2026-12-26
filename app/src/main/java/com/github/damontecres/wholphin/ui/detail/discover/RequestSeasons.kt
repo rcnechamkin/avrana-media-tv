@@ -57,7 +57,14 @@ data class RequestSeason(
     val status: RequestStatus,
     val availability: SeerrAvailability,
     val editable: Boolean,
-)
+) {
+    /** Avrana: whether nobody has requested the season yet and there is something to request */
+    val isNew: Boolean
+        get() =
+            editable &&
+                season.episodeCount != 0 &&
+                (availability == SeerrAvailability.UNKNOWN || availability == SeerrAvailability.DELETED)
+}
 
 @Composable
 fun RequestSeasons(

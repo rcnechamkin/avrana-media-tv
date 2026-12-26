@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.services
 
+import com.github.damontecres.wholphin.api.seerr.model.PublicSettings
 import com.github.damontecres.wholphin.api.seerr.model.Season
 import com.github.damontecres.wholphin.api.seerr.model.TvDetails
 import com.github.damontecres.wholphin.api.seerr.model.User
@@ -49,6 +50,7 @@ import org.junit.Before
 import org.junit.Test
 
 private const val REQUEST = 32
+private const val REQUEST_4K_TV = 4096
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NextSeasonOfferServiceTest {
@@ -99,8 +101,15 @@ class NextSeasonOfferServiceTest {
         )
     private lateinit var service: NextSeasonOfferService
 
-    private fun seerrUser(permissions: Int) =
-        CurrentSeerr(mockk(), mockk(), mockk<User> { every { this@mockk.permissions } returns permissions }, mockk())
+    private fun seerrUser(
+        permissions: Int,
+        series4k: Boolean = false,
+    ) = CurrentSeerr(
+        mockk(),
+        mockk(),
+        mockk<User> { every { this@mockk.permissions } returns permissions },
+        PublicSettings(series4kEnabled = series4k),
+    )
 
     @Before
     fun setUp() {
@@ -203,5 +212,14 @@ class NextSeasonOfferServiceTest {
 
             coEvery { seerrService.getTvSeries(any()) } returns tv.copy(seasons = listOf(Season(seasonNumber = 4)))
             assertEquals(4, offerAfter(episodes.last())?.season)
+        }
+
+    @Test
+    fun `The permission for 4K is only enough if the server has it`() =
+        runTest(dispatcher) {
+            seerr.value = seerrUser(permissions = REQUEST_4K_TV)
+            assertNull(offerAfter(episodes.last()))
+            seerr.value = seerrUser(permissions = REQUEST_4K_TV, series4k = true)
+            assertNotNull(offerAfter(episodes.last()))
         }
 }

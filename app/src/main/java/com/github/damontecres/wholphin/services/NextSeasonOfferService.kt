@@ -5,7 +5,6 @@ import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrAvailability
-import com.github.damontecres.wholphin.data.model.canRequestTv
 import com.github.damontecres.wholphin.services.hilt.DefaultCoroutineScope
 import com.github.damontecres.wholphin.ui.collectLatestIn
 import com.github.damontecres.wholphin.ui.launchDefault
@@ -185,8 +184,8 @@ class NextSeasonOfferService
             val seriesId = episode.seriesId ?: return null
             val finishedSeason = episode.parentIndexNumber ?: return null
             if (episode.type != BaseItemKind.EPISODE || finishedSeason <= 0) return null
-            val seerr = seerrServerRepository.current.first()
-            if (!seerr?.config.canRequestTv) return null
+            val seerr = seerrServerRepository.current.first() ?: return null
+            if (!seerr.requestTvEnabled && !seerr.request4kTvEnabled) return null
 
             // Nothing left to play doesn't mean that this was the last episode, so ask for what the library has
             val seasons =

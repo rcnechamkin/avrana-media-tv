@@ -40,6 +40,7 @@ fun ExpandableDiscoverButtons(
     buttonOnFocusChanged: (FocusState) -> Unit,
     modifier: Modifier = Modifier,
     pendingOnClick: () -> Unit = {},
+    canRequestMore: Boolean = false,
 ) {
     val firstFocus = remember { FocusRequester() }
     LazyRow(
@@ -132,7 +133,10 @@ fun ExpandableDiscoverButtons(
                         .onFocusChanged(buttonOnFocusChanged),
             )
         }
-        if (availability == SeerrAvailability.PARTIALLY_AVAILABLE) {
+        // Avrana: a series stays available when a new season is announced
+        if (availability == SeerrAvailability.PARTIALLY_AVAILABLE ||
+            (availability == SeerrAvailability.AVAILABLE && canRequestMore)
+        ) {
             item("request_partial") {
                 ExpandableFaButton(
                     title = R.string.request,
@@ -140,7 +144,6 @@ fun ExpandableDiscoverButtons(
                     onClick = {
                         requestOnClick.invoke()
                     },
-                    enabled = availability == SeerrAvailability.PARTIALLY_AVAILABLE,
                     modifier =
                         Modifier
                             .onFocusChanged(buttonOnFocusChanged),
