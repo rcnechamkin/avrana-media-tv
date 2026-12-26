@@ -351,6 +351,8 @@ class PlaybackViewModel
                 MediaSessionPlayer(
                     player,
                     preferences.appPreferences.playbackPreferences,
+                    isFinished = ::isFinishedWithCard,
+                    onContinue = ::continueFromCard,
                 )
             mediaSession = playerFactory.createMediaSession(sessionPlayer)
         }
@@ -710,7 +712,7 @@ class PlaybackViewModel
                     resetAutomaticQuality()
                     player.setPlaybackSpeed(1f)
                     _state.update { it.copy(playbackSpeed = 1f) }
-                    pendingSpeed = storedSpeed
+                    pendingSpeed = storedSpeed ?: carriedSpeed.takeIf { canCarrySpeedTo(playlistItem) }
                     val error =
                         changeStreams(
                             item = item,
@@ -1279,6 +1281,9 @@ class PlaybackViewModel
 
         @Volatile
         private var stepDownJob: Job? = null
+
+        /** Whether the lowered quality replaced a stream that wasn't converted, which can be tried again once */
+        private var canUndoStepDown = false
         private var stallJob: Job? = null
 
         /** Only call on the main thread */
@@ -1287,6 +1292,7 @@ class PlaybackViewModel
             stallJob?.cancel()
             automaticMaxBitrate = null
             appliedAutomaticMaxBitrate = null
+            canUndoStepDown = false
             qualityPolicy.reset()
         }
 
@@ -1360,6 +1366,7 @@ class PlaybackViewModel
                 ) ?: return
             Timber.i("Weak connection, lowering bitrate to %s", maxBitrate)
             automaticMaxBitrate = maxBitrate
+            canUndoStepDown = playback.playMethod != PlayMethod.TRANSCODE
             stepDownJob =
                 viewModelScope.launchIO {
                     val error =
@@ -1750,6 +1757,14 @@ class PlaybackViewModel
         private var pendingSpeed: Float? = null
         private var speedSaveJob: Job? = null
 
+        /** Chosen by hand for something other than an episode, so that the other parts of a film play the same */
+        private var carriedSpeed: Float? = null
+
+        private fun canCarrySpeedTo(playlistItem: PlaylistItem): Boolean =
+            playlistItem !is PlaylistItem.Intro &&
+                playlistItem.item.type != BaseItemKind.EPISODE &&
+                playlistItem.item.type !in liveTvKinds
+
         /** Where to remember the speed for an item, or null if it shouldn't be */
         private fun speedKey(playlistItem: PlaylistItem): String? {
             val item = playlistItem.item
@@ -1770,11 +1785,19 @@ class PlaybackViewModel
                 null
             }
 
-        /** Change the speed of the current item and remember it for the other episodes of its series */
+        /**
+         * Change the speed of the current item and remember it for the other episodes of its series, or if it isn't an
+         * episode, keep it for what is played next on this page
+         */
         fun setPlaybackSpeed(speed: Float) {
             pendingSpeed = null
             player.setPlaybackSpeed(speed)
             _state.update { it.copy(playbackSpeed = speed) }
+            if (speed == 1f) {
+                carriedSpeed = null
+            } else if (currentItem.item.type != BaseItemKind.EPISODE) {
+                carriedSpeed = speed
+            }
             val key = speedKey(currentItem) ?: return
             val previousSave = speedSaveJob
             speedSaveJob =
@@ -1791,11 +1814,14 @@ class PlaybackViewModel
          */
         private fun applyPendingSpeed(itemId: UUID) {
             val speed = pendingSpeed ?: return
-            if (state.value.currentPlayback?.itemId != itemId) return
+            val playback = state.value.currentPlayback
+            if (playback?.itemId != itemId) return
             pendingSpeed = null
             Timber.d("Applying remembered speed %s", speed)
             player.setPlaybackSpeed(speed)
             _state.update { it.copy(playbackSpeed = speed) }
+            // Anything else only carries on at the speed the viewer just chose
+            if (playback.item.type != BaseItemKind.EPISODE) return
             viewModelScope.launchIO {
                 showToast(
                     context,
@@ -1841,6 +1867,35 @@ class PlaybackViewModel
             }
         }
 
+        /** Whether the switch in progress started from a card, see [isFinishedWithCard] */
+        @Volatile
+        private var leavingCard = false
+
+        /**
+         * Whether the video has ended and next up or "Still watching?" is shown, or was until the next item started loading
+         *
+         * Only call on the main thread
+         */
+        private fun isFinishedWithCard(): Boolean =
+            (state.value.nextUp != null || (transition.get() != null && leavingCard)) &&
+                player.playbackState == Player.STATE_ENDED
+
+        /**
+         * A request to play while a card is shown for a finished video means to continue, not to start it again
+         *
+         * Only call on the main thread
+         *
+         * @return whether it was handled, otherwise the player should play
+         */
+        private fun continueFromCard(): Boolean {
+            val state = state.value
+            if (!isFinishedWithCard()) return false
+            reportInteraction()
+            // Otherwise already continuing
+            if (state.nextUp != null) state.currentPlaylistItem?.id?.let(::autoAdvance)
+            return true
+        }
+
         fun playPrevious() {
             viewModelScope.launchDefault {
                 playlistMutex.withLock {
@@ -1866,6 +1921,7 @@ class PlaybackViewModel
             step: Int = 1,
         ) {
             val token = Any()
+            leavingCard = state.value.nextUp != null || (leavingCard && transition.get() != null)
             transition.set(token)
             stepDownJob?.cancel()
             val item = state.value.playlist.items[index]
@@ -1945,13 +2001,17 @@ class PlaybackViewModel
                 recoverConnection(error)
                 return
             }
+            if (canUndoStepDown && appliedAutomaticMaxBitrate != null && transition.get() == null) {
+                undoStepDown()
+                return
+            }
             viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
                 state.value.currentPlayback?.let {
                     when (it.playMethod) {
                         PlayMethod.TRANSCODE -> {
                             val positionMs = player.currentPosition
                             showError(LoadingState.Error(context.getString(R.string.playback_error))) {
-                                startOrShowError { transcodeFrom(positionMs) }
+                                startOrShowError { reloadFrom(positionMs, convert = true) }
                             }
                         }
 
@@ -1959,14 +2019,39 @@ class PlaybackViewModel
                             Timber.w("Playback error during ${it.playMethod}, falling back to transcoding")
                             directPlayFailedFor = currentItem.id
                             val positionMs = player.currentPosition
-                            startOrShowError { transcodeFrom(positionMs) }
+                            startOrShowError { reloadFrom(positionMs, convert = true) }
                         }
                     }
                 }
             }
         }
 
-        private suspend fun transcodeFrom(positionMs: Long) {
+        /** The lowered quality can't be played, but the original could, so go back to that for the rest of the item */
+        private fun undoStepDown() {
+            Timber.w("Playback error after lowering the quality, going back to the original")
+            canUndoStepDown = false
+            automaticMaxBitrate = null
+            val positionMs = player.currentPosition
+            val wasPlaying = player.playWhenReady
+            viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
+                startOrShowError(
+                    onRetry = { startOrShowError { reloadFrom(positionMs, convert = false) } },
+                ) {
+                    reloadFrom(positionMs, convert = false, play = wasPlaying)
+                }
+            }
+        }
+
+        /**
+         * Request the current item again after an error
+         *
+         * @param convert whether the server has to convert it, otherwise only if the device can't play it as is
+         */
+        private suspend fun reloadFrom(
+            positionMs: Long,
+            convert: Boolean,
+            play: Boolean = true,
+        ) {
             val currentPlayback = state.value.currentPlayback
             val error =
                 changeStreams(
@@ -1975,11 +2060,11 @@ class PlaybackViewModel
                     audioIndex = currentPlayback?.audioIndex,
                     subtitleIndex = currentPlayback?.subtitleIndex,
                     positionMs = positionMs,
-                    enableDirectPlay = false,
-                    enableDirectStream = false,
+                    enableDirectPlay = !convert && canPlayDirectly(),
+                    enableDirectStream = !convert && !forceTranscoding,
                 )
             if (error != null) throw NoStreamException(error)
-            onMain { prepareAndPlay() }
+            onMain { if (play) prepareAndPlay() else player.prepare() }
         }
 
         /**
@@ -2048,7 +2133,8 @@ class PlaybackViewModel
             }
         }
 
-        private suspend fun handlePlaystateRequest(request: PlaystateRequest) =
+        @VisibleForTesting
+        internal suspend fun handlePlaystateRequest(request: PlaystateRequest) =
             withContext(WholphinDispatchers.Main) {
                 // Someone is there, even if not using the remote
                 if (request.command != PlaystateCommand.PAUSE) playerFactory.sleepExpired = false
@@ -2063,7 +2149,7 @@ class PlaybackViewModel
                     }
 
                     PlaystateCommand.UNPAUSE -> {
-                        player.play()
+                        if (!continueFromCard()) player.play()
                     }
 
                     PlaystateCommand.NEXT_TRACK -> {
@@ -2093,7 +2179,7 @@ class PlaybackViewModel
                     }
 
                     PlaystateCommand.PLAY_PAUSE -> {
-                        Util.handlePlayPauseButtonAction(player)
+                        if (!continueFromCard()) Util.handlePlayPauseButtonAction(player)
                     }
                 }
             }

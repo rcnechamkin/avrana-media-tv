@@ -33,6 +33,8 @@ All branding is a product flavor with its own source set, so upstream files are 
 - Playback (`PlaybackViewModel.kt`): "Still watching?" once a video has ended and pass-out protection has run out; a sleep
   timer in the playback settings (`PlayerFactory.sleepExpired` stays set until someone presses a key, and nothing starts
   by itself meanwhile); and the speed of a series is remembered per user in `KeyValueService` (`speed.<user>.<series>`).
+  A speed chosen for anything but an episode carries on to the next films or videos on that page, until 1x is chosen.
+  Play, from a remote or a phone, means "Continue" while a card is up for a finished video (`continueFromCard`).
 - Faster start: home settings load during the check for the server plugin and wait for it only if nothing else is saved
   (`ServerRepository.awaitServerPluginInstalled`); `NavDrawerService.getAllUserLibraries` shares one answer for 30 seconds
   (`refresh = true` asks again); the Seerr row doesn't take one of the four places for loading rows.
@@ -54,7 +56,8 @@ All branding is a product flavor with its own source set, so upstream files are 
 - "Lower quality automatically on weak Wi-Fi" in the advanced playback settings, off by default because it makes the server
   convert the video (`QualityPolicy.kt`): after 3 stalls, or 20 seconds of stalling, within 2 minutes, the stream is requested
   once more with a lower bitrate. This happens at most once per video, never for live TV, and doesn't change the viewer's own
-  limit (`PlaybackViewModel.automaticMaxBitrate`). The thresholds have not been tried on a real weak connection.
+  limit (`PlaybackViewModel.automaticMaxBitrate`). If the device then can't play the converted stream, playback goes back to the
+  original once (`undoStepDown`). The thresholds have not been tried on a real weak connection.
 - `avrana/`: the asset generator and the APK signing script; this file.
 
 Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the
