@@ -58,8 +58,10 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.slot
+import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.mockk.verifyOrder
@@ -1499,6 +1501,17 @@ class PlaybackViewModelTests {
             Assert.assertFalse(sleepExpired)
         }
 
+    @Test
+    fun `An expired sleep timer doesn't outlive the player`() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModelForSleep()
+            viewModel.setSleepTimer(SleepTimer.After(15.minutes))
+            testScheduler.advanceUntilIdle()
+            Assert.assertTrue(sleepExpired)
+            viewModel.release()
+            Assert.assertFalse(sleepExpired)
+        }
+
     private val seriesId = UUID.randomUUID()
     private val episode1 = episode(seriesId = seriesId, name = "Test Episode 1")
     private val episode2 = episode(seriesId = seriesId, name = "Test Episode 2")
@@ -1867,5 +1880,72 @@ class PlaybackViewModelTests {
             Assert.assertEquals(listOf(loweredLimit, loweredLimit), requestedBitrates())
             verify(exactly = 1) { mockPlayer.setMediaItem(any(), any<Long>()) }
             Assert.assertEquals(1, viewModel.state.value.currentPlayback?.audioIndex)
+        }
+
+    @Test
+    fun `Changing a track in place doesn't hide later stalls`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            every { mockPlayer.playbackState } returns Player.STATE_READY
+            mockkObject(TrackSelectionUtils)
+            try {
+                every { TrackSelectionUtils.createTrackSelections(any(), any(), any(), any(), any()) } returns
+                    TrackSelectionResult(mockk(), TrackSelected.SELECTED, TrackSelected.SELECTED)
+                viewModel.changeSubtitleStream(2)
+                testScheduler.advanceTimeBy(1.seconds)
+                verify(exactly = 1) { mockPlayer.trackSelectionParameters = any() }
+                // Loading the new track, however long it takes
+                viewModel.onPlaybackStateChanged(Player.STATE_BUFFERING)
+                testScheduler.advanceTimeBy(30.seconds)
+                viewModel.onPlaybackStateChanged(Player.STATE_READY)
+                Assert.assertEquals(emptyList<Long>(), requestedBitrates())
+
+                // Nothing had to be loaded this time
+                viewModel.changeSubtitleStream(2)
+                testScheduler.advanceTimeBy(1.minutes)
+                viewModel.onPlaybackStateChanged(Player.STATE_BUFFERING)
+                testScheduler.advanceTimeBy(21.seconds)
+                Assert.assertEquals(listOf(loweredLimit), requestedBitrates())
+            } finally {
+                unmockkObject(TrackSelectionUtils)
+            }
+        }
+
+    @Test
+    fun `A stall still counts after pausing and resuming`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            every { mockPlayer.playbackState } returns Player.STATE_BUFFERING
+            viewModel.onPlaybackStateChanged(Player.STATE_BUFFERING)
+            repeat(4) {
+                testScheduler.advanceTimeBy(2.seconds)
+                every { mockPlayer.playWhenReady } returns false
+                viewModel.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                testScheduler.advanceTimeBy(10.seconds)
+                every { mockPlayer.playWhenReady } returns true
+                viewModel.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            }
+            // It is one stall of 8 seconds so far
+            testScheduler.advanceTimeBy(11.seconds)
+            Assert.assertEquals(emptyList<Long>(), requestedBitrates())
+            testScheduler.advanceTimeBy(2.seconds)
+            Assert.assertEquals(listOf(loweredLimit), requestedBitrates())
+        }
+
+    @Test
+    fun `The quality isn't lowered while a chosen bitrate is about to load`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            stall(viewModel, times = 2)
+            // Work for the main thread has to wait for its turn, as on a device
+            WholphinDispatchers.IO = StandardTestDispatcher(testScheduler)
+            every { mockPlayer.currentPosition } answers {
+                viewModel.onPlaybackStateChanged(Player.STATE_BUFFERING)
+                60_000
+            }
+            val chosen = 80 * AppPreference.MEGA_BIT
+            viewModel.changeMaxBitrate(chosen)
+            testScheduler.runCurrent()
+            Assert.assertEquals(listOf(chosen), requestedBitrates())
         }
 }

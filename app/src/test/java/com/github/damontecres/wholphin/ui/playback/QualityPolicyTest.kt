@@ -77,7 +77,7 @@ class QualityPolicyTest {
         Assert.assertEquals(18_000, policy.remainingMs(50_000))
         policy.onReady(50_000)
         policy.onBuffering(51_000)
-        policy.endStall(54_000)
+        policy.pauseStall(54_000)
         Assert.assertEquals(15_000, policy.remainingMs(80_000))
     }
 
@@ -118,5 +118,34 @@ class QualityPolicyTest {
         check(500 * 1024L, 20 * MEGA_BIT, null)
         check(100 * MEGA_BIT, 400 * 1024L, null)
         check(100 * MEGA_BIT, null, null)
+    }
+
+    @Test
+    fun `A change while playing only excuses buffering that starts soon`() {
+        val policy = startedPolicy()
+        policy.expectBufferingSoon(10_000)
+        policy.onBuffering(14_000)
+        Assert.assertFalse(policy.isStalled)
+        // Paused and resumed meanwhile
+        policy.onBuffering(30_000)
+        Assert.assertFalse(policy.isStalled)
+        policy.onReady(31_000)
+
+        policy.expectBufferingSoon(40_000)
+        policy.onBuffering(45_000)
+        Assert.assertTrue(policy.isStalled)
+    }
+
+    @Test
+    fun `Pausing during a stall doesn't make it several`() {
+        val policy = startedPolicy()
+        repeat(4) {
+            policy.onBuffering(10_000L + it * 5_000)
+            policy.pauseStall(11_000L + it * 5_000)
+        }
+        Assert.assertEquals(16_000, policy.remainingMs(30_000))
+        policy.onReady(31_000)
+        policy.stall(40_000, 50_000)
+        Assert.assertEquals(0, policy.remainingMs(50_000))
     }
 }

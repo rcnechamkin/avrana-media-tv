@@ -763,9 +763,11 @@ class PlaybackViewModel
                 val itemId = item.id
 
                 if (!automatic) {
-                    stepDownJob?.cancel()
-                    streamChange = coroutineContext.job
-                    onMain { qualityPolicy.expectBuffering(monotonicClock()) }
+                    val job = coroutineContext.job
+                    onMain {
+                        replaceStepDown(job)
+                        qualityPolicy.expectBuffering(monotonicClock())
+                    }
                 }
                 val automaticMaxBitrate = this@PlaybackViewModel.automaticMaxBitrate
                 val effectiveMaxBitrate = minOf(maxBitrate, automaticMaxBitrate ?: maxBitrate)
@@ -786,7 +788,15 @@ class PlaybackViewModel
                                 audioIndex = audioIndex,
                                 subtitleIndex = subtitleIndex,
                             )
-                        if (wasSuccessful) return@withContext null
+                        if (wasSuccessful) {
+                            onMain {
+                                // Unless it is buffering already, this may not cause any
+                                if (player.playbackState == Player.STATE_READY) {
+                                    qualityPolicy.expectBufferingSoon(monotonicClock())
+                                }
+                            }
+                            return@withContext null
+                        }
                     }
                 }
 
@@ -1174,14 +1184,19 @@ class PlaybackViewModel
                 val currentPlayback = state.value.currentPlayback
                 if (currentPlayback != null) {
                     Timber.d("Changing bitrate to %s", newMaxBitrate)
-                    stepDownJob?.cancel()
-                    automaticMaxBitrate = null
+                    val job = coroutineContext.job
+                    val positionMs =
+                        onMain {
+                            replaceStepDown(job)
+                            automaticMaxBitrate = null
+                            player.currentPosition
+                        }
                     changeStreams(
                         item = currentItem.item,
                         sourceId = currentPlayback.mediaSourceInfo.id,
                         audioIndex = currentPlayback.audioIndex,
                         subtitleIndex = currentPlayback.subtitleIndex,
-                        positionMs = onMain { player.currentPosition },
+                        positionMs = positionMs,
                         enableDirectPlay = canPlayDirectly(),
                         maxBitrate = newMaxBitrate,
                     )
@@ -1273,6 +1288,16 @@ class PlaybackViewModel
             automaticMaxBitrate = null
             appliedAutomaticMaxBitrate = null
             qualityPolicy.reset()
+        }
+
+        /**
+         * Give way to another change of streams, during which the quality isn't lowered
+         *
+         * Only call on the main thread, where the quality is lowered, so that it can't happen in between
+         */
+        private fun replaceStepDown(change: Job) {
+            streamChange = change
+            stepDownJob?.cancel()
         }
 
         private fun trackStalls(playbackState: Int) {
@@ -1711,8 +1736,14 @@ class PlaybackViewModel
             playWhenReady: Boolean,
             reason: Int,
         ) {
-            // Resumed without a key press, for example from a phone
-            if (playWhenReady) playerFactory.sleepExpired = false else qualityPolicy.endStall(monotonicClock())
+            if (playWhenReady) {
+                // Resumed without a key press, for example from a phone
+                playerFactory.sleepExpired = false
+                // Still buffering isn't a change of state, so it wouldn't be noticed
+                if (player.playbackState == Player.STATE_BUFFERING) trackStalls(Player.STATE_BUFFERING)
+            } else {
+                qualityPolicy.pauseStall(monotonicClock())
+            }
         }
 
         /** The remembered speed of the item being started, until the player is able to change speed */
@@ -1978,10 +2009,13 @@ class PlaybackViewModel
         fun release() {
             Timber.v("release")
             setSleepTimer(SleepTimer.Off)
+            playlistJob?.cancel()
             stepDownJob?.cancel()
             stallJob?.cancel()
             disconnectPlayer()
             activityListener = null
+            // It was about this player, and must not keep the next one from resuming, such as the slideshow's
+            playerFactory.sleepExpired = false
         }
 
         fun subscribeToWebSocket() {

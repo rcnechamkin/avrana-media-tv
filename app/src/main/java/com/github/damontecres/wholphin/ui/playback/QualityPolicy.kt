@@ -16,13 +16,18 @@ class QualityPolicy(
     private val maxStalledMs: Long = 20_000,
     private val windowMs: Long = 120_000,
 ) {
+    /** @param resumed whether this continues the stall before it, which was interrupted by a pause */
     private class Stall(
         val startMs: Long,
+        val resumed: Boolean,
         var endMs: Long? = null,
     )
 
     private val stalls = ArrayDeque<Stall>()
-    private var bufferingExpected = true
+
+    /** Buffering that starts before this isn't a stall */
+    private var expectedUntilMs = Long.MAX_VALUE
+    private var stallPaused = false
     private var steppedDown = false
 
     val isStalled: Boolean get() = stalls.lastOrNull()?.let { it.endMs == null } == true
@@ -30,35 +35,56 @@ class QualityPolicy(
     /** Another item is starting */
     fun reset() {
         stalls.clear()
-        bufferingExpected = true
+        expectedUntilMs = Long.MAX_VALUE
+        stallPaused = false
         steppedDown = false
     }
 
     /** Whatever is buffered next until [onReady] was asked for, such as by seeking, so it isn't the connection's fault */
     fun expectBuffering(nowMs: Long) {
         endStall(nowMs)
-        bufferingExpected = true
+        expectedUntilMs = Long.MAX_VALUE
+    }
+
+    /** Like [expectBuffering], but for a change while playing that may not cause any buffering */
+    fun expectBufferingSoon(nowMs: Long) {
+        endStall(nowMs)
+        expectedUntilMs = nowMs + EXPECTED_SOON_MS
     }
 
     fun onBuffering(nowMs: Long) {
-        if (!bufferingExpected && !isStalled) stalls.addLast(Stall(nowMs))
+        if (nowMs < expectedUntilMs) {
+            // However long it takes
+            expectedUntilMs = Long.MAX_VALUE
+        } else if (!isStalled) {
+            stalls.addLast(Stall(nowMs, resumed = stallPaused))
+            stallPaused = false
+        }
     }
 
     fun onReady(nowMs: Long) {
         endStall(nowMs)
-        bufferingExpected = false
+        expectedUntilMs = Long.MIN_VALUE
     }
 
-    /** Nobody is waiting for the video any more, for example because it was paused */
-    fun endStall(nowMs: Long) {
+    /** Nobody is waiting for the video while it is paused */
+    fun pauseStall(nowMs: Long) {
+        if (isStalled) {
+            endStall(nowMs)
+            stallPaused = true
+        }
+    }
+
+    private fun endStall(nowMs: Long) {
         if (isStalled) stalls.last().endMs = nowMs
+        stallPaused = false
     }
 
     /** How much longer the current stall can last until it is too long, at most 0 if playback stalled too much already */
     fun remainingMs(nowMs: Long): Long {
         val windowStart = nowMs - windowMs
         stalls.removeAll { stall -> stall.endMs?.let { it <= windowStart } == true }
-        if (stalls.size >= maxStalls) return 0
+        if (stalls.count { !it.resumed } >= maxStalls) return 0
         return maxStalledMs - stalls.sumOf { (it.endMs ?: nowMs) - maxOf(it.startMs, windowStart) }
     }
 
@@ -88,5 +114,9 @@ class QualityPolicy(
         if (sourceBitrate == null || sourceBitrate <= 0) return null
         val current = minOf(limit, sourceBitrate.toLong())
         return bitrates.lastOrNull { it * 5 <= current * 4 }
+    }
+
+    private companion object {
+        const val EXPECTED_SOON_MS = 5_000L
     }
 }
