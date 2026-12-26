@@ -15,9 +15,13 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Qualifier
+import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.android.androidDevice
@@ -26,8 +30,6 @@ import org.jellyfin.sdk.api.okhttp.OkHttpFactory
 import org.jellyfin.sdk.createJellyfin
 import org.jellyfin.sdk.model.ClientInfo
 import org.jellyfin.sdk.model.DeviceInfo
-import javax.inject.Qualifier
-import javax.inject.Singleton
 
 /**
  * An [OkHttpClient] that includes the user's access token when making requests
@@ -110,8 +112,11 @@ object AppModule {
         .newBuilder()
         .addInterceptor {
             val request = it.request()
+            val current = serverRepository.current.value
+            // Posters can come from other servers, which must not get the user's token
+            val isServer = current?.server?.url?.toHttpUrlOrNull()?.let { url -> request.url.isSameServer(url) } == true
             val newRequest =
-                serverRepository.current.value?.user?.accessToken?.let { token ->
+                current?.user?.accessToken?.takeIf { isServer }?.let { token ->
                     request
                         .newBuilder()
                         .addHeader(
@@ -207,3 +212,5 @@ object DeviceModule {
         @ApplicationContext context: Context,
     ): DeviceInfo = androidDevice(context)
 }
+
+internal fun HttpUrl.isSameServer(other: HttpUrl): Boolean = scheme == other.scheme && host == other.host && port == other.port

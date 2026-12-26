@@ -4,7 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -15,15 +19,16 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.ui.launchIO
+import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
 import dagger.hilt.android.lifecycle.HiltViewModel
-import org.jellyfin.sdk.api.client.exception.TimeoutException
 import java.net.ConnectException
 import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.inject.Inject
+import org.jellyfin.sdk.api.client.exception.TimeoutException
 
 @HiltViewModel
 class ErrorViewModel
@@ -56,16 +61,22 @@ fun ErrorMessage(
     message: String?,
     exception: Throwable?,
     modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
     viewModel: ErrorViewModel = hiltViewModel(),
 ) {
     if (exception.isConnectionProblem()) {
         // Nothing the viewer can report or fix in the app, so say what is wrong without the exception's text
-        Text(
-            text = stringResource(R.string.server_unreachable),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.titleLarge,
+        Column(
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = modifier.padding(16.dp),
-        )
+        ) {
+            Text(
+                text = stringResource(R.string.server_unreachable),
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleLarge,
+            )
+            onRetry?.let { RetryButton(it) }
+        }
         return
     }
     Column(
@@ -77,6 +88,7 @@ fun ErrorMessage(
             color = MaterialTheme.colorScheme.error,
             style = MaterialTheme.typography.titleMedium,
         )
+        onRetry?.let { RetryButton(it) }
         TextButton(
             stringRes = R.string.send_app_logs,
             onClick = {
@@ -112,13 +124,26 @@ fun ErrorMessage(
 }
 
 @Composable
+private fun RetryButton(onClick: () -> Unit) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.tryRequestFocus() }
+    TextButton(
+        stringRes = R.string.retry,
+        onClick = onClick,
+        modifier = Modifier.focusRequester(focusRequester),
+    )
+}
+
+@Composable
 fun ErrorMessage(
     error: LoadingState.Error,
     modifier: Modifier = Modifier,
+    onRetry: (() -> Unit)? = null,
 ) = ErrorMessage(
     message = error.message,
     exception = error.exception,
     modifier = modifier,
+    onRetry = onRetry,
 )
 
 @Composable

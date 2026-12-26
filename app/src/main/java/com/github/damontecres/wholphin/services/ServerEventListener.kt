@@ -56,6 +56,9 @@ class ServerEventListener
                     init(it.server, it.user)
                 }
             }
+            serverRepository.reconnects.collectLatestIn(activity.lifecycleScope) { count ->
+                if (count > 0) serverRepository.current.value?.let { init(it.server, it.user) }
+            }
         }
 
         fun init(

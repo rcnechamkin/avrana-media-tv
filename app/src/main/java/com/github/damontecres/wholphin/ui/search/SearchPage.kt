@@ -2,7 +2,6 @@ package com.github.damontecres.wholphin.ui.search
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -88,6 +88,9 @@ internal const val SEERR_ROW = TAB_ROW + 1
 internal const val COMBINED_ROW = SEERR_ROW
 internal const val RESULTS_START = SEERR_ROW + 1
 
+/** How long to wait for the next letter before asking the server. Suggestions don't wait. */
+internal val SEARCH_DELAY = 300.milliseconds
+
 @Composable
 fun SearchPage(
     initialQuery: String,
@@ -98,6 +101,7 @@ fun SearchPage(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val state by viewModel.state.collectAsState()
+    val suggestions by viewModel.suggestions.collectAsState()
     val programDialogState by viewModel.programDialogState.collectAsState()
 
     // Start with current preferences, but collect updates when view options change
@@ -117,11 +121,12 @@ fun SearchPage(
     var selectedTab by rememberSaveable(seerrActive, state.discoverEnabled) { mutableIntStateOf(0) }
     var showViewOptions by rememberSaveable { mutableStateOf(false) }
     var showFilterTypeDialog by rememberSaveable { mutableStateOf(false) }
-    var searchClicked by rememberSaveable(query) { mutableStateOf(false) }
+    var searchClicked by rememberSaveable { mutableStateOf(false) }
     var immediateSearchQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var showProgramDialog by remember { mutableStateOf(false) }
 
     val position by viewModel.position.collectAsState()
+    val keyboardFocusRequester = remember { FocusRequester() }
 
     fun setPosition(pos: RowColumn) {
         Timber.v("pos=%s", pos)
@@ -140,9 +145,11 @@ fun SearchPage(
         immediateSearchQuery = searchQuery
         searchClicked = true
         setPosition(RowColumn(SEARCH_ROW, 0))
-        viewModel.search(searchQuery, combinedMode)
+        viewModel.search(searchQuery, combinedMode, committed = true)
+        viewModel.rememberSearch(searchQuery)
     }
 
+    LaunchedEffect(query, state.discoverEnabled) { viewModel.updateSuggestions(query) }
     LaunchedEffect(query, combinedMode) {
         when {
             immediateSearchQuery == query -> {
@@ -150,16 +157,20 @@ fun SearchPage(
             }
 
             else -> {
-                delay(750.milliseconds)
+                // Otherwise typing the same text again later wouldn't search for it
+                immediateSearchQuery = null
+                delay(SEARCH_DELAY)
                 viewModel.search(query, combinedMode)
             }
         }
     }
     LaunchedEffect(Unit) {
-        focusRequesters.getOrNull(position.row)?.tryRequestFocus()
+        val focused = position.row != SEARCH_ROW && focusRequesters.getOrNull(position.row)?.tryRequestFocus() == true
+        if (!focused) keyboardFocusRequester.tryRequestFocus()
     }
     val onClickItem = { _: Int, item: BaseItem ->
         Timber.v("Clicked %s, type=%s", item.id, item.type)
+        viewModel.rememberSearch(query)
         if (item.type == BaseItemKind.TV_PROGRAM || item.type == BaseItemKind.PROGRAM || item.type == BaseItemKind.LIVE_TV_PROGRAM) {
             viewModel.fetchProgramForDialog(item.id)
             showProgramDialog = true
@@ -176,6 +187,7 @@ fun SearchPage(
     }
 
     val onClickDiscover = { _: Int, item: DiscoverItem ->
+        viewModel.rememberSearch(query)
         val dest =
             if (item.jellyfinItemId != null && item.type.baseItemKind != null) {
                 Destination.MediaItem(
@@ -297,6 +309,7 @@ fun SearchPage(
                     value = query,
                     onValueChange = {
                         isSearchActive = true
+                        searchClicked = false
                         query = it
                     },
                     onSearchClick = { triggerImmediateSearch(query) },
@@ -328,130 +341,183 @@ fun SearchPage(
                 )
             }
         }
-        AnimatedVisibility(
-            visible = showTabs,
-            enter = expandVertically(),
-            exit = shrinkVertically(),
-        ) {
-            TabRow(
-                selectedTabIndex = selectedTab,
-                tabs = tabs,
-                onClick = {
-                    selectedTab = it
-                    val row =
-                        when (selectedTab) {
-                            0 -> COMBINED_ROW
-                            else -> SEERR_ROW
-                        }
-                    setPosition(RowColumn(row, 0))
+        Row(modifier = Modifier.fillMaxSize()) {
+            SearchKeyboard(
+                onEdit = { edit ->
+                    // Hidden after scrolling through the results
+                    showHeader = true
+                    searchClicked = false
+                    query = edit(query)
                 },
                 modifier =
                     Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp)
-                        .onFocusChanged {
-                            if (it.hasFocus) setPosition(RowColumn(TAB_ROW, 0))
-                        },
+                        .padding(start = 16.dp, top = 4.dp)
+                        .focusRequester(keyboardFocusRequester),
             )
-        }
-        Box(
-            modifier = Modifier.fillMaxSize(),
-        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+            ) {
+                if (showHeader) {
+                    SearchSuggestionsRow(
+                        suggestions = suggestions,
+                        onClick = {
+                            // The chosen suggestion is about to go away, so don't leave the focus on it
+                            keyboardFocusRequester.tryRequestFocus()
+                            query = it
+                            triggerImmediateSearch(it)
+                        },
+                        onClearRecent = {
+                            keyboardFocusRequester.tryRequestFocus()
+                            viewModel.clearRecentSearches()
+                        },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = showTabs,
+                    enter = expandVertically(),
+                    exit = shrinkVertically(),
+                ) {
+                    TabRow(
+                        selectedTabIndex = selectedTab,
+                        tabs = tabs,
+                        onClick = {
+                            selectedTab = it
+                            val row =
+                                when (selectedTab) {
+                                    0 -> COMBINED_ROW
+                                    else -> SEERR_ROW
+                                }
+                            setPosition(RowColumn(row, 0))
+                        },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp)
+                                .onFocusChanged {
+                                    if (it.hasFocus) setPosition(RowColumn(TAB_ROW, 0))
+                                },
+                    )
+                }
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
 //            SideEffect {
 //                Timber.v("isLibraryTab=%s, combinedMode=%s", isLibraryTab, combinedMode)
 //            }
-            when {
-                isLibraryTab && combinedMode -> {
-                    SearchCombinedResults(
-                        result = state.combinedResults,
-                        focusRequester = focusRequesters[COMBINED_ROW],
-                        onClickItem = onClickItem,
-                        onLongClickItem = { index, item ->
-                            onLongClickItem(COMBINED_ROW, index, item)
-                        },
-                        onPlayItem = onPlayItem,
-                        onClickPosition = { setPosition(it) },
-                        onClickDiscover = onClickDiscover,
-                        positionCallback = positionCallback,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-
-                !isLibraryTab && combinedMode -> {
-                    SearchCombinedResults(
-                        result = state.seerrResults,
-                        focusRequester = focusRequesters[SEERR_ROW],
-                        onClickItem = onClickItem,
-                        onLongClickItem = { _, _ -> },
-                        onPlayItem = onPlayItem,
-                        onClickPosition = { setPosition(it) },
-                        onClickDiscover = onClickDiscover,
-                        positionCallback = positionCallback,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-
-                isLibraryTab -> {
-                    LazyColumn(
-                        contentPadding =
-                            PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 8.dp,
-                                bottom = 44.dp,
-                            ),
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
-                        modifier = Modifier.focusGroup(),
-                    ) {
-                        itemsIndexed(state.includedSearchableTypes) { index, type ->
-                            val rowIndex = RESULTS_START + index
-                            val result = state.results.getOrDefault(type, SearchResult.Searching)
-                            val focusRequester =
-                                remember(state.includedSearchableTypes.size) {
-                                    focusRequesters.getOrNull(rowIndex) ?: FocusRequester()
-                                }
-                            SearchRowResult(
-                                title = type.titleStringRes,
-                                result = result,
-                                rowIndex = rowIndex,
-                                position = position,
-                                focusRequester = focusRequester,
+                    when {
+                        isLibraryTab && combinedMode -> {
+                            SearchCombinedResults(
+                                result = state.combinedResults,
+                                focusRequester = focusRequesters[COMBINED_ROW],
                                 onClickItem = onClickItem,
                                 onLongClickItem = { index, item ->
-                                    onLongClickItem(rowIndex, index, item)
+                                    onLongClickItem(COMBINED_ROW, index, item)
                                 },
+                                onPlayItem = onPlayItem,
                                 onClickPosition = { setPosition(it) },
-                                modifier = Modifier.fillMaxWidth(),
-                                cardContent = { index, item, mod, onClick, onLongClick ->
-                                    SearchPageCard(
-                                        item = item,
-                                        type = type,
-                                        onClick = {
-                                            setPosition(RowColumn(rowIndex, index))
-                                            onClick.invoke()
-                                        },
-                                        onLongClick = onLongClick,
-                                        modifier = mod,
-                                    )
-                                },
+                                onClickDiscover = onClickDiscover,
+                                positionCallback = positionCallback,
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
 
-                        if (seerrActive && state.discoverEnabled) {
-                            item {
-                                SearchRowResult(
-                                    title = R.string.discover,
-                                    result = state.seerrResults,
-                                    rowIndex = SEERR_ROW,
-                                    position = position,
-                                    focusRequester = focusRequesters[SEERR_ROW],
-                                    onClickItem = onClickItem,
-                                    onLongClickItem = { _, _ -> },
-                                    onClickDiscover = onClickDiscover,
-                                    onClickPosition = { setPosition(it) },
-                                    cardContent = { _, _, _, _, _ -> },
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                        !isLibraryTab && combinedMode -> {
+                            SearchCombinedResults(
+                                result = state.seerrResults,
+                                focusRequester = focusRequesters[SEERR_ROW],
+                                onClickItem = onClickItem,
+                                onLongClickItem = { _, _ -> },
+                                onPlayItem = onPlayItem,
+                                onClickPosition = { setPosition(it) },
+                                onClickDiscover = onClickDiscover,
+                                positionCallback = positionCallback,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+
+                        isLibraryTab -> {
+                            LazyColumn(
+                                contentPadding =
+                                    PaddingValues(
+                                        start = 16.dp,
+                                        end = 16.dp,
+                                        top = 8.dp,
+                                        bottom = 44.dp,
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(0.dp),
+                                modifier = Modifier.focusGroup(),
+                            ) {
+                                itemsIndexed(state.includedSearchableTypes) { index, type ->
+                                    val rowIndex = RESULTS_START + index
+                                    val result = state.results.getOrDefault(type, SearchResult.Searching)
+                                    val focusRequester =
+                                        remember(state.includedSearchableTypes.size) {
+                                            focusRequesters.getOrNull(rowIndex) ?: FocusRequester()
+                                        }
+                                    SearchRowResult(
+                                        title = stringResource(type.titleStringRes),
+                                        result = result,
+                                        rowIndex = rowIndex,
+                                        position = position,
+                                        focusRequester = focusRequester,
+                                        onClickItem = onClickItem,
+                                        onLongClickItem = { index, item ->
+                                            onLongClickItem(rowIndex, index, item)
+                                        },
+                                        onClickPosition = { setPosition(it) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        cardContent = { index, item, mod, onClick, onLongClick ->
+                                            SearchPageCard(
+                                                item = item,
+                                                type = type,
+                                                onClick = {
+                                                    setPosition(RowColumn(rowIndex, index))
+                                                    onClick.invoke()
+                                                },
+                                                onLongClick = onLongClick,
+                                                modifier = mod,
+                                            )
+                                        },
+                                    )
+                                }
+
+                                val similar = state.similar
+                                if (seerrActive && state.discoverEnabled && similar != null) {
+                                    item {
+                                        SearchRowResult(
+                                            title = stringResource(R.string.avrana_search_similar, similar.title),
+                                            result = similar.result,
+                                            rowIndex = SEERR_ROW,
+                                            position = position,
+                                            focusRequester = remember { FocusRequester() },
+                                            onClickItem = onClickItem,
+                                            onLongClickItem = { _, _ -> },
+                                            onClickDiscover = onClickDiscover,
+                                            onClickPosition = { setPosition(it) },
+                                            cardContent = { _, _, _, _, _ -> },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+
+                                if (seerrActive && state.discoverEnabled) {
+                                    item {
+                                        SearchRowResult(
+                                            title = stringResource(R.string.discover),
+                                            result = state.seerrResults,
+                                            rowIndex = SEERR_ROW,
+                                            position = position,
+                                            focusRequester = focusRequesters[SEERR_ROW],
+                                            onClickItem = onClickItem,
+                                            onLongClickItem = { _, _ -> },
+                                            onClickDiscover = onClickDiscover,
+                                            onClickPosition = { setPosition(it) },
+                                            cardContent = { _, _, _, _, _ -> },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -646,6 +712,8 @@ private fun <T : CardGridItem> SearchGrid(
                 onPlayItem.invoke(index, item)
             },
             letterPosition = { -1 },
+            // Next to the keyboard
+            columns = 4,
             gridFocusRequester = focusRequester,
             showJumpButtons = false,
             showLetterButtons = false,
@@ -658,7 +726,7 @@ private fun <T : CardGridItem> SearchGrid(
 
 @Composable
 fun SearchRowResult(
-    @StringRes title: Int,
+    title: String,
     result: SearchResult,
     rowIndex: Int,
     position: RowColumn,
@@ -679,7 +747,7 @@ fun SearchRowResult(
     when (val r = result) {
         is SearchResult.Error -> {
             SearchResultPlaceholder(
-                title = stringResource(title),
+                title = title,
                 message = r.ex.localizedMessage ?: "Error occurred during search",
                 messageColor = MaterialTheme.colorScheme.error,
                 modifier = Modifier,
@@ -692,7 +760,7 @@ fun SearchRowResult(
 
         SearchResult.Searching -> {
             SearchResultPlaceholder(
-                title = stringResource(title),
+                title = title,
                 message = stringResource(R.string.searching),
                 modifier = modifier,
             )
@@ -701,7 +769,7 @@ fun SearchRowResult(
         is SearchResult.Success -> {
             if (r.items.isNotEmpty()) {
                 ItemRow(
-                    title = stringResource(title),
+                    title = title,
                     items = r.items,
                     onClickItem = onClickItem,
                     onLongClickItem = onLongClickItem,
@@ -714,7 +782,7 @@ fun SearchRowResult(
         is SearchResult.SuccessSeerr -> {
             if (r.items.isNotEmpty()) {
                 ItemRow(
-                    title = stringResource(title),
+                    title = title,
                     items = r.items,
                     onClickItem = { index, item ->
                         onClickPosition.invoke(RowColumn(rowIndex, index))

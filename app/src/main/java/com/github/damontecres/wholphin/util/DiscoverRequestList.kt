@@ -2,8 +2,8 @@ package com.github.damontecres.wholphin.util
 
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.api.seerr.model.MovieResult
@@ -17,18 +17,29 @@ import com.github.damontecres.wholphin.services.SeerrSearchResult
 import com.github.damontecres.wholphin.ui.discover.discoverGenreTitle
 import com.github.damontecres.wholphin.ui.util.ResStringProvider
 import com.github.damontecres.wholphin.ui.util.StringProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.Predicate
 
 /**
  * Fetches data from Seerr using the given [DiscoverRequestHandler]
  *
  * Unlike [RequestPager], this class keeps all results in memory to allow for de-duping and filtering
+ *
+ * Avrana: a page can hold far fewer titles than [pageSize], because the server's house rules (and the
+ * blocklist) drop some after TMDB has counted them. So the server's total can't be used as the size, and an
+ * index says nothing about which page it is on. Instead the size is what has been loaded plus a few loading
+ * cards (null) while there is more, and pages are fetched until the wanted index is really there.
  */
 class DiscoverRequestList<T>(
     private val api: SeerrApi,
@@ -39,92 +50,121 @@ class DiscoverRequestList<T>(
     private val pageSize: Int = SEERR_PAGE_SIZE,
 ) : AbstractList<DiscoverItem?>(),
     BlockingList<DiscoverItem?> {
-    private var totalCount by mutableIntStateOf(-1)
     private val mutex = Mutex()
-    private var items = mutableStateListOf<DiscoverItem>()
-    private val itemIds = mutableSetOf<Int>()
-
-    override val size: Int
-        get() = totalCount
+    private val items = mutableStateListOf<DiscoverItem>()
+    private val itemKeys = mutableSetOf<Pair<SeerrItemType, Int>>()
+    private var hasMore by mutableStateOf(true)
 
     private var pagesFetched = 0
+    private var emptyPages = 0
+
+    private val wantedIndex = AtomicInteger(-1)
+    private val fetching = AtomicBoolean(false)
+
+    override val size: Int
+        get() = items.size + if (hasMore) LOADING_ITEMS else 0
 
     suspend fun init(initialPosition: Int = 0): DiscoverRequestList<T> {
-        if (totalCount < 0) {
-            fetchPageBlocking(initialPosition)
-        }
+        fetchUntil { initialPosition }
         return this
     }
 
     override operator fun get(index: Int): DiscoverItem? {
-        when (index) {
-            in items.indices -> {
-                return items[index]
-            }
+        if (index < 0) throw IndexOutOfBoundsException("$index of $size")
+        // Null past the end too: the loading cards disappear once everything is loaded
+        val item = items.getOrNull(index)
+        if (item == null && hasMore) request(index)
+        return item
+    }
 
-            in 0..<totalCount -> {
-                scope.launch(ExceptionHandler() + WholphinDispatchers.IO) { fetchPageBlocking(index) }
-                return null
+    /** Fetch in the background until [index] is loaded. Only one fetch runs, it picks up later requests. */
+    private fun request(index: Int) {
+        wantedIndex.accumulateAndGet(index, ::maxOf)
+        if (!fetching.compareAndSet(false, true)) return
+        scope.launch(ExceptionHandler() + WholphinDispatchers.IO) {
+            try {
+                var attempt = 1
+                while (hasMore && items.size <= wantedIndex.get()) {
+                    try {
+                        fetchUntil { wantedIndex.get() }
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.w(ex, "Error fetching more, attempt %s", attempt)
+                        if (attempt++ >= MAX_ATTEMPTS) {
+                            // Don't leave cards loading forever
+                            hasMore = false
+                        } else {
+                            delay(RETRY_DELAY_MS)
+                        }
+                    }
+                }
+            } finally {
+                fetching.set(false)
             }
-
-            else -> {
-                throw IndexOutOfBoundsException("$index of $totalCount")
-            }
+            // Asked for between the last check and letting go
+            if (hasMore && items.size <= wantedIndex.get()) request(wantedIndex.get())
         }
     }
 
-    private suspend fun fetchPageBlocking(position: Int) {
+    private suspend fun fetchUntil(index: () -> Int) =
         mutex.withLock {
-            val pageNumber = position / pageSize + 1 // Seerr pages are 1-indexed
-            ((pagesFetched + 1)..pageNumber).forEach { pageNumber ->
-                Timber.v("fetchPage: $pageNumber")
-                val rawResult = requestHandler.execute(api, pageNumber)
-                val result =
-                    rawResult.items
-                        .map { transform.invoke(it) }
-                        .distinctBy { it.id }
-                        .filter { it.id !in itemIds }
-                        .let { list ->
-                            if (hideBlocklistedItems) {
-                                list.filter { it.availability != SeerrAvailability.BLOCKLISTED }
-                            } else {
-                                list
-                            }
-                        }
-                totalCount = rawResult.totalCount ?: result.size
-                itemIds.addAll(result.map { it.id })
-                items.addAll(result)
+            while (hasMore && items.size <= index()) {
+                // The first page alone, so there is something to show as soon as possible
+                val pages = if (pagesFetched == 0) 1 else PARALLEL_PAGES
+                coroutineScope {
+                    (pagesFetched + 1..pagesFetched + pages)
+                        .map { page -> async { requestHandler.execute(api, page) } }
+                        .forEach { if (hasMore) addPage(it.await()) else it.cancel() }
+                }
             }
-            pagesFetched = pageNumber
+        }
+
+    private suspend fun addPage(page: QueryResult<T>) {
+        val newItems =
+            page.items
+                .map { transform.invoke(it) }
+                .filter { !hideBlocklistedItems || it.availability != SeerrAvailability.BLOCKLISTED }
+                .filter { itemKeys.add(it.type to it.id) }
+        items.addAll(newItems)
+        pagesFetched++
+        emptyPages = if (newItems.isEmpty()) emptyPages + 1 else 0
+        Timber.v("Page %s: %s of %s kept", pagesFetched, newItems.size, pageSize)
+        if (pagesFetched * pageSize >= (page.totalCount ?: 0) ||
+            pagesFetched >= MAX_PAGES ||
+            emptyPages >= MAX_EMPTY_PAGES
+        ) {
+            hasMore = false
         }
     }
 
     override suspend fun getBlocking(index: Int): DiscoverItem? {
-        when (index) {
-            in items.indices -> {
-                return items[index]
-            }
-
-            in 0..<totalCount -> {
-                fetchPageBlocking(index)
-                return items.getOrNull(index)
-            }
-
-            else -> {
-                throw IndexOutOfBoundsException("$index of $totalCount")
-            }
-        }
+        if (index < 0) throw IndexOutOfBoundsException("$index of $size")
+        fetchUntil { index }
+        return items.getOrNull(index)
     }
 
     override suspend fun indexOfBlocking(predicate: Predicate<DiscoverItem?>): Int {
-        init(0)
-        for (i in 0 until totalCount) {
-            val currentItem = getBlocking(i)
-            if (currentItem != null && predicate.test(currentItem)) {
-                return i
-            }
+        var index = 0
+        while (true) {
+            val item = getBlocking(index) ?: return -1
+            if (predicate.test(item)) return index
+            index++
         }
-        return -1
+    }
+
+    companion object {
+        /** Loading cards shown after the loaded ones: two rows of the grid */
+        const val LOADING_ITEMS = 12
+        private const val PARALLEL_PAGES = 3
+
+        /** TMDB doesn't serve pages past this */
+        private const val MAX_PAGES = 500
+
+        /** Give up when the server's rules drop everything on this many pages in a row */
+        private const val MAX_EMPTY_PAGES = 10
+        private const val MAX_ATTEMPTS = 3
+        private const val RETRY_DELAY_MS = 2_000L
     }
 }
 

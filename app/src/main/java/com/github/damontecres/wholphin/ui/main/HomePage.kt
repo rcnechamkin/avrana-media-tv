@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.ui.main
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +57,7 @@ import com.github.damontecres.wholphin.data.model.HomeRowViewOptions
 import com.github.damontecres.wholphin.data.model.QuickDetailsData
 import com.github.damontecres.wholphin.preferences.PrefContentScale
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.cards.BannerCard
 import com.github.damontecres.wholphin.ui.cards.BannerCardWithTitle
@@ -80,6 +83,7 @@ import com.github.damontecres.wholphin.ui.data.ItemDetailsDialog
 import com.github.damontecres.wholphin.ui.data.ItemDetailsDialogInfo
 import com.github.damontecres.wholphin.ui.data.RowColumn
 import com.github.damontecres.wholphin.ui.data.rememberAddToPlaylistDialog
+import com.github.damontecres.wholphin.ui.discover.LoadingCardsRow
 import com.github.damontecres.wholphin.ui.indexOfFirstOrNull
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -91,11 +95,12 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.ui.util.ScrollToTopBringIntoViewSpec
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.ServerConnection
+import kotlin.time.Duration
 import kotlinx.coroutines.delay
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.BaseItemKind
 import timber.log.Timber
-import kotlin.time.Duration
 
 @Composable
 fun HomePage(
@@ -112,10 +117,11 @@ fun HomePage(
     val loading = state.loadingState
     val refreshing = state.refreshState
     val homeRows = state.homeRows
+    val connection by viewModel.connection.collectAsState()
 
     when (val state = loading) {
         is LoadingState.Error -> {
-            ErrorMessage(state, modifier)
+            ErrorMessage(state, modifier, onRetry = viewModel::retry)
         }
 
         LoadingState.Loading,
@@ -131,13 +137,15 @@ fun HomePage(
             var position by rememberPosition()
 
             val onFocusPosition = remember { { it: RowColumn -> position = it } }
+            // The rows are updated while the page is shown, which the callbacks below have to notice
+            val currentHomeRows by rememberUpdatedState(homeRows)
             val currentHomePrefs by rememberUpdatedState(preferences.appPreferences.homePagePreferences)
             val onClickItem =
                 remember {
                     { clickedPosition: RowColumn, item: BaseItem ->
                         position = clickedPosition
                         if (currentHomePrefs.clickToPlay &&
-                            homeRows.getOrNull(clickedPosition.row)?.isContinueWatchingNextUp == true
+                            currentHomeRows.getOrNull(clickedPosition.row)?.isContinueWatchingNextUp == true
                         ) {
                             viewModel.navigationManager.navigateTo(Destination.Playback(item))
                         } else {
@@ -150,7 +158,7 @@ fun HomePage(
                     { clickedPosition: RowColumn, item: BaseItem ->
                         position = clickedPosition
                         val row =
-                            (homeRows.getOrNull(clickedPosition.row) as? HomeRowLoadingState.Success)
+                            (currentHomeRows.getOrNull(clickedPosition.row) as? HomeRowLoadingState.Success)
                         val canRemoveContinueWatching =
                             row?.rowType is HomeRowConfig.ContinueWatching || row?.rowType is HomeRowConfig.ContinueWatchingCombined
                         val canRemoveNextUp =
@@ -222,6 +230,7 @@ fun HomePage(
                 showLogo = preferences.appPreferences.interfacePreferences.showLogos,
                 showViewMore = true,
                 onClickViewMore = onClickViewMore,
+                notice = stringResource(R.string.avrana_offline).takeIf { connection == ServerConnection.OFFLINE },
                 modifier = modifier,
             )
             overviewDialog?.let { info ->
@@ -271,6 +280,7 @@ fun HomePageContent(
     listState: LazyListState = rememberLazyListState(),
     takeFocus: Boolean = true,
     showEmptyRows: Boolean = false,
+    notice: String? = null,
     headerComposable: @Composable (focusedItem: BaseItem?) -> Unit = { focusedItem ->
         HomePageHeader(
             item = focusedItem,
@@ -294,6 +304,21 @@ fun HomePageContent(
     val currentPosition by rememberUpdatedState(position)
     val currentOnFocusPosition by rememberUpdatedState(onFocusPosition)
     val currentOnClickPlay by rememberUpdatedState(onClickPlay)
+
+    val currentRows by rememberUpdatedState(homeRows)
+    var rowsHaveFocus by remember { mutableStateOf(false) }
+
+    fun isGone(row: Int) = row >= 0 && !canFocusRow(currentRows.getOrNull(row))
+
+    // Avrana: the focused row can turn out to be empty or be loading again once updated, so go on to the closest one that isn't
+    LaunchedEffect(homeRows) {
+        if (firstFocused && rowsHaveFocus && isGone(currentPosition.row)) {
+            closestShownRow(homeRows, currentPosition.row)?.let {
+                listState.scrollToItem(it)
+                rowFocusRequesters[it].tryRequestFocus()
+            }
+        }
+    }
 
     if (takeFocus) {
         LaunchedEffect(homeRows) {
@@ -352,7 +377,10 @@ fun HomePageContent(
                         ),
                     modifier =
                         Modifier
-                            .focusRestorer(),
+                            .onFocusChanged {
+                                // Losing it because the row went away doesn't count as moving somewhere else
+                                if (it.hasFocus || !isGone(currentPosition.row)) rowsHaveFocus = it.hasFocus
+                            }.focusRestorer(),
                 ) {
                     itemsIndexed(homeRows) { rowIndex, row ->
                         val rowModifier =
@@ -366,9 +394,11 @@ fun HomePageContent(
                                 is HomeRowLoadingState.Loading,
                                 is HomeRowLoadingState.Pending,
                                 -> {
-                                    FocusableItemRow(
+                                    // Can't be focused, or else the focus would be lost once the row has loaded
+                                    LoadingCardsRow(
                                         title = r.title.getString(),
-                                        subtitle = stringResource(R.string.loading),
+                                        cardHeight = Cards.height2x3,
+                                        aspectRatio = AspectRatios.TALL,
                                         modifier = rowModifier,
                                     )
                                 }
@@ -499,6 +529,20 @@ fun HomePageContent(
                 }
             }
         }
+        if (notice != null) {
+            Text(
+                text = notice,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier =
+                    Modifier
+                        .padding(if (showClock) 40.dp else 20.dp)
+                        .align(Alignment.TopEnd)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+            return@Box
+        }
         when (loadingState) {
             LoadingState.Pending,
             LoadingState.Loading,
@@ -518,6 +562,21 @@ fun HomePageContent(
         }
     }
 }
+
+internal fun canFocusRow(row: HomeRowLoadingState?): Boolean =
+    when (row) {
+        is HomeRowLoadingState.Success -> row.items.isNotEmpty()
+        is HomeRowLoadingState.Error -> true
+        is HomeRowLoadingState.Loading, is HomeRowLoadingState.Pending, null -> false
+    }
+
+internal fun closestShownRow(
+    rows: List<HomeRowLoadingState>,
+    row: Int,
+): Int? =
+    rows.indices
+        .filter { (rows[it] as? HomeRowLoadingState.Success)?.items?.isNotEmpty() == true }
+        .minByOrNull { kotlin.math.abs(it - row) }
 
 @Composable
 fun HomePageHeader(

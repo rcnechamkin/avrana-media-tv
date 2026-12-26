@@ -211,8 +211,49 @@ class PlaybackViewModel
                         screensaverService.keepScreenOn(false)
                         disconnectPlayer()
                     }
-                    init()
+                    startOrShowError {
+                        // Trying again starts over, so don't keep a half built playlist
+                        _state.update { it.copy(playlist = Playlist(emptyList()), playlistIndex = 0) }
+                        init()
+                    }
                 }
+        }
+
+        private var retry: (suspend () -> Unit)? = null
+        private var connectionRetries = 0
+
+        /** The item the device couldn't play as is, so that changing a track doesn't go back to failing */
+        private var directPlayFailedFor: UUID? = null
+
+        private fun canPlayDirectly() = !forceTranscoding && directPlayFailedFor != currentItem.id
+
+        /** Avrana: without this, a server that can't be reached would leave the loading spinner up forever */
+        private suspend fun startOrShowError(start: suspend () -> Unit) {
+            try {
+                start()
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Timber.e(ex, "Error starting playback")
+                showError(LoadingState.Error(exception = ex)) { startOrShowError(start) }
+            }
+        }
+
+        private suspend fun showError(
+            error: LoadingState.Error,
+            onRetry: suspend () -> Unit,
+        ) {
+            if (this::player.isInitialized) onMain { player.pause() }
+            retry = onRetry
+            _state.update { it.copy(loading = error, nextUp = null) }
+        }
+
+        fun retryPlayback() {
+            val retry = this.retry ?: return
+            this.retry = null
+            connectionRetries = 0
+            _state.update { it.copy(loading = LoadingState.Loading) }
+            viewModelScope.launchIO { retry.invoke() }
         }
 
         private fun disconnectPlayer() {
@@ -426,7 +467,16 @@ class PlaybackViewModel
 
             // Anything not playable itself, such as a series, was already turned into a playlist above
             if (!isPlaylist && queriedItem.type.playable) {
-                val result = playlistCreator.createFrom(queriedItem)
+                val result =
+                    try {
+                        playlistCreator.createFrom(queriedItem)
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        // Already playing, so only what comes next is missing
+                        Timber.e(ex, "Error fetching what to play next")
+                        null
+                    }
                 if (result is PlaylistCreationResult.Success && result.playlist.items.isNotEmpty()) {
                     _state.update {
                         it.copy(
@@ -996,7 +1046,7 @@ class PlaybackViewModel
                         audioIndex = index,
                         subtitleIndex = resolvedSubtitleIndex,
                         positionMs = onMain { player.currentPosition },
-                        enableDirectPlay = true,
+                        enableDirectPlay = canPlayDirectly(),
                     )
                 } else {
                     Timber.w("Trying to change audio, but currentPlayback is null")
@@ -1032,7 +1082,7 @@ class PlaybackViewModel
                         audioIndex = currentPlayback.audioIndex,
                         subtitleIndex = resolvedIndex,
                         positionMs = onMain { player.currentPosition },
-                        enableDirectPlay = true,
+                        enableDirectPlay = canPlayDirectly(),
                     )
                 } else {
                     Timber.w("Trying to change subtitle, but currentPlayback is null")
@@ -1050,7 +1100,7 @@ class PlaybackViewModel
                         audioIndex = currentPlayback.audioIndex,
                         subtitleIndex = currentPlayback.subtitleIndex,
                         positionMs = onMain { player.currentPosition },
-                        enableDirectPlay = true,
+                        enableDirectPlay = canPlayDirectly(),
                         maxBitrate = newMaxBitrate,
                     )
                 } else {
@@ -1117,6 +1167,7 @@ class PlaybackViewModel
             }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) connectionRetries = 0
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
                 viewModelScope.launchDefault {
@@ -1345,9 +1396,11 @@ class PlaybackViewModel
                         playlistJob?.cancel()
                         playlistJob =
                             viewModelScope.launchDefault {
-                                val played = play(item, 0)
-                                if (!played) {
-                                    playNextUp()
+                                startOrShowError {
+                                    val played = play(item, 0)
+                                    if (!played) {
+                                        playNextUp()
+                                    }
                                 }
                             }
                     } else {
@@ -1370,9 +1423,11 @@ class PlaybackViewModel
                         playlistJob?.cancel()
                         playlistJob =
                             viewModelScope.launchDefault {
-                                val played = play(item, 0)
-                                if (!played) {
-                                    playPrevious()
+                                startOrShowError {
+                                    val played = play(item, 0)
+                                    if (!played) {
+                                        playPrevious()
+                                    }
                                 }
                             }
                     } else {
@@ -1398,9 +1453,11 @@ class PlaybackViewModel
                         playlistJob?.cancel()
                         playlistJob =
                             viewModelScope.launchDefault {
-                                val played = play(toPlay, 0)
-                                if (!played) {
-                                    playNextUp()
+                                startOrShowError {
+                                    val played = play(toPlay, 0)
+                                    if (!played) {
+                                        playNextUp()
+                                    }
                                 }
                             }
                     } else {
@@ -1425,37 +1482,66 @@ class PlaybackViewModel
 
         override fun onPlayerError(error: PlaybackException) {
             Timber.e(error, "Playback error")
+            if (error.isConnectionLost) {
+                recoverConnection(error)
+                return
+            }
             viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
                 state.value.currentPlayback?.let {
                     when (it.playMethod) {
                         PlayMethod.TRANSCODE -> {
-                            _state.update {
-                                it.copy(
-                                    loading =
-                                        LoadingState.Error(context.getString(R.string.playback_error)),
-                                )
+                            val positionMs = player.currentPosition
+                            showError(LoadingState.Error(context.getString(R.string.playback_error))) {
+                                startOrShowError { transcodeFrom(positionMs) }
                             }
                         }
 
                         PlayMethod.DIRECT_STREAM, PlayMethod.DIRECT_PLAY -> {
                             Timber.w("Playback error during ${it.playMethod}, falling back to transcoding")
-                            val currentPlayback = state.value.currentPlayback
-                            if (currentPlayback == null) {
-                                Timber.w("Playback error, currentPlayback is null")
-                            }
-                            changeStreams(
-                                item = currentItem.item,
-                                sourceId = currentPlayback?.mediaSourceInfo?.id,
-                                audioIndex = currentPlayback?.audioIndex,
-                                subtitleIndex = currentPlayback?.subtitleIndex,
-                                positionMs = player.currentPosition,
-                                enableDirectPlay = false,
-                                enableDirectStream = false,
-                            )
-                            withContext(WholphinDispatchers.Main) {
-                                player.prepare()
-                                player.play()
-                            }
+                            directPlayFailedFor = currentItem.id
+                            val positionMs = player.currentPosition
+                            startOrShowError { transcodeFrom(positionMs) }
+                        }
+                    }
+                }
+            }
+        }
+
+        private suspend fun transcodeFrom(positionMs: Long) {
+            val currentPlayback = state.value.currentPlayback
+            changeStreams(
+                item = currentItem.item,
+                sourceId = currentPlayback?.mediaSourceInfo?.id,
+                audioIndex = currentPlayback?.audioIndex,
+                subtitleIndex = currentPlayback?.subtitleIndex,
+                positionMs = positionMs,
+                enableDirectPlay = false,
+                enableDirectStream = false,
+            )
+            onMain {
+                player.prepare()
+                player.play()
+            }
+        }
+
+        /**
+         * Avrana: the video itself is fine, so wait for the network to come back and carry on from the same place,
+         * instead of asking the server to convert it
+         */
+        private fun recoverConnection(error: PlaybackException) {
+            val item = currentItem
+            viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
+                if (connectionRetries < MAX_CONNECTION_RETRIES) {
+                    connectionRetries++
+                    Timber.w("Connection lost, attempt %s to resume", connectionRetries)
+                    delay(connectionRetries * 2_000L)
+                    if (currentItem === item) player.prepare()
+                } else {
+                    showError(LoadingState.Error(exception = error)) {
+                        _state.update { it.copy(loading = LoadingState.Success) }
+                        onMain {
+                            player.prepare()
+                            player.play()
                         }
                     }
                 }
@@ -1765,3 +1851,11 @@ class PlaybackViewModel
             }
         }
     }
+
+private const val MAX_CONNECTION_RETRIES = 4
+
+/** Whether playback stopped because the server couldn't be reached, rather than because of the video */
+internal val PlaybackException.isConnectionLost: Boolean
+    get() =
+        errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT

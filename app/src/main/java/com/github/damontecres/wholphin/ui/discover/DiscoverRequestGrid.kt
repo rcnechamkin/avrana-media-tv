@@ -182,7 +182,16 @@ class DiscoverRequestViewModel
         ) {
             fetchJob?.cancel()
             try {
-                seerrServerRepository.refreshSettings()
+                // Avrana: nothing here has to wait for this, the last known settings do for the first load
+                viewModelScope.launchIO {
+                    try {
+                        seerrServerRepository.refreshSettings()
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.w(ex, "Error refreshing Seerr settings")
+                    }
+                }
                 val server = seerrServerRepository.current.first() ?: return
                 val hideBlocklisted =
                     !server.config.hasPermission(SeerrPermission.MANAGE_BLOCKLIST) ||
@@ -198,66 +207,75 @@ class DiscoverRequestViewModel
                 val filter = filter.copy(sortBy = sortAndDirection)
                 fetchJob =
                     viewModelScope.launchDefault {
-                        val pager =
-                            when (type) {
-                                DiscoverRequestType.DISCOVER_TV -> {
-                                    DiscoverRequestList(
-                                        api,
-                                        DiscoverTvRequestHandler(filter),
-                                        seerrService::createDiscoverItem,
-                                        viewModelScope,
-                                        hideBlocklisted,
-                                    )
-                                }
+                        try {
+                            val pager =
+                                when (type) {
+                                    DiscoverRequestType.DISCOVER_TV -> {
+                                        DiscoverRequestList(
+                                            api,
+                                            DiscoverTvRequestHandler(filter),
+                                            seerrService::createDiscoverItem,
+                                            viewModelScope,
+                                            hideBlocklisted,
+                                        )
+                                    }
 
-                                DiscoverRequestType.DISCOVER_MOVIES -> {
-                                    DiscoverRequestList(
-                                        api,
-                                        DiscoverMovieRequestHandler(filter),
-                                        seerrService::createDiscoverItem,
-                                        viewModelScope,
-                                        hideBlocklisted,
-                                    )
-                                }
+                                    DiscoverRequestType.DISCOVER_MOVIES -> {
+                                        DiscoverRequestList(
+                                            api,
+                                            DiscoverMovieRequestHandler(filter),
+                                            seerrService::createDiscoverItem,
+                                            viewModelScope,
+                                            hideBlocklisted,
+                                        )
+                                    }
 
-                                DiscoverRequestType.TRENDING -> {
-                                    DiscoverRequestList(
-                                        api,
-                                        TrendingRequestHandler,
-                                        seerrService::createDiscoverItem,
-                                        viewModelScope,
-                                        hideBlocklisted,
-                                    )
-                                }
+                                    DiscoverRequestType.TRENDING -> {
+                                        DiscoverRequestList(
+                                            api,
+                                            TrendingRequestHandler,
+                                            seerrService::createDiscoverItem,
+                                            viewModelScope,
+                                            hideBlocklisted,
+                                        )
+                                    }
 
-                                DiscoverRequestType.UPCOMING_TV -> {
-                                    DiscoverRequestList(
-                                        api,
-                                        UpcomingTvRequestHandler,
-                                        seerrService::createDiscoverItem,
-                                        viewModelScope,
-                                        hideBlocklisted,
-                                    )
-                                }
+                                    DiscoverRequestType.UPCOMING_TV -> {
+                                        DiscoverRequestList(
+                                            api,
+                                            UpcomingTvRequestHandler,
+                                            seerrService::createDiscoverItem,
+                                            viewModelScope,
+                                            hideBlocklisted,
+                                        )
+                                    }
 
-                                DiscoverRequestType.UPCOMING_MOVIES -> {
-                                    DiscoverRequestList(
-                                        api,
-                                        UpcomingMovieRequestHandler,
-                                        seerrService::createDiscoverItem,
-                                        viewModelScope,
-                                        hideBlocklisted,
-                                    )
-                                }
+                                    DiscoverRequestType.UPCOMING_MOVIES -> {
+                                        DiscoverRequestList(
+                                            api,
+                                            UpcomingMovieRequestHandler,
+                                            seerrService::createDiscoverItem,
+                                            viewModelScope,
+                                            hideBlocklisted,
+                                        )
+                                    }
 
-                                DiscoverRequestType.UNKNOWN -> {
-                                    throw IllegalArgumentException("Cannot display grid for DiscoverRequestType.UNKNOWN")
-                                }
-                            }.init(startIndex)
-                        _state.update {
-                            it.copy(
-                                loading = DataLoadingState.Success(pager),
-                            )
+                                    DiscoverRequestType.UNKNOWN -> {
+                                        throw IllegalArgumentException("Cannot display grid for DiscoverRequestType.UNKNOWN")
+                                    }
+                                }.init(startIndex)
+                            _state.update {
+                                it.copy(
+                                    loading = DataLoadingState.Success(pager),
+                                )
+                            }
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            Timber.e(ex, "Error fetching %s", type)
+                            _state.update {
+                                it.copy(loading = DataLoadingState.Error(ex))
+                            }
                         }
                     }
             } catch (ex: CancellationException) {

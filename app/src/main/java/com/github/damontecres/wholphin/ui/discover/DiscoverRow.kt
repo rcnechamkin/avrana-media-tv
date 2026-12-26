@@ -4,15 +4,19 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -26,9 +30,13 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.model.DiscoverItem
+import com.github.damontecres.wholphin.ui.AspectRatios
+import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.cards.DiscoverItemCard
 import com.github.damontecres.wholphin.ui.cards.ItemRowTitle
+import com.github.damontecres.wholphin.ui.cards.LoadingPulse
 import com.github.damontecres.wholphin.ui.cards.ViewMoreCard
+import com.github.damontecres.wholphin.ui.components.CircularProgress
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.ifElse
 import com.github.damontecres.wholphin.ui.rememberInt
@@ -54,21 +62,12 @@ fun DiscoverRow(
         DataLoadingState.Loading,
         DataLoadingState.Pending,
         -> {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            LoadingCardsRow(
+                title = row.title.getString(),
+                cardHeight = Cards.height2x3,
+                aspectRatio = AspectRatios.TALL,
                 modifier = modifier,
-            ) {
-                Text(
-                    text = row.title.getString(),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = stringResource(R.string.loading),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
+            )
         }
 
         is DataLoadingState.Success<List<DiscoverItem>> -> {
@@ -85,6 +84,53 @@ fun DiscoverRow(
         }
     }
 }
+
+/**
+ * Avrana: stands in for a row while it loads: its title, a spinner and pulsing cards the size of the real ones
+ */
+@Composable
+fun LoadingCardsRow(
+    title: String,
+    cardHeight: Dp,
+    aspectRatio: Float,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ItemRowTitle(title)
+            CircularProgress(Modifier.size(16.dp))
+            Text(
+                text = stringResource(R.string.loading),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LazyRow(
+            userScrollEnabled = false,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .focusProperties { canFocus = false },
+        ) {
+            items(LOADING_CARDS) {
+                LoadingPulse(
+                    modifier = Modifier.size(width = cardHeight * aspectRatio, height = cardHeight),
+                    shape = RoundedCornerShape(8.dp),
+                )
+            }
+        }
+    }
+}
+
+private const val LOADING_CARDS = 8
 
 @Composable
 fun DiscoverItemRow(

@@ -99,22 +99,28 @@ fun DiscoverItemCard(
                     Modifier
                         .fillMaxSize(),
             ) {
-                ItemCardImage(
-                    type = ItemCardImageType.from(item?.type),
-                    imageUrl = item?.posterUrl,
-                    name = item?.title,
-                    showOverlay = false,
-                    favorite = false,
-                    watched = false,
-                    unwatchedCount = 0,
-                    watchedPercent = null,
-                    numberOfVersions = -1,
-                    useFallbackText = false,
-                    contentScale = ContentScale.FillBounds,
-                    modifier =
-                        Modifier
-                            .fillMaxSize(),
-                )
+                if (item == null) {
+                    // Still being fetched
+                    LoadingPulse(Modifier.fillMaxSize())
+                } else {
+                    ItemCardImage(
+                        type = ItemCardImageType.from(item.type),
+                        imageUrl = item.posterUrl,
+                        name = item.title,
+                        showOverlay = false,
+                        favorite = false,
+                        watched = false,
+                        unwatchedCount = 0,
+                        watchedPercent = null,
+                        numberOfVersions = -1,
+                        useFallbackText = true,
+                        contentScale = ContentScale.FillBounds,
+                        showLoading = true,
+                        modifier =
+                            Modifier
+                                .fillMaxSize(),
+                    )
+                }
                 when (item?.availability) {
                     SeerrAvailability.PENDING,
                     SeerrAvailability.PROCESSING,

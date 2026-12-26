@@ -1,14 +1,20 @@
+@file:UseSerializers(UUIDSerializer::class)
+
 package com.github.damontecres.wholphin.data.model
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 import org.jellyfin.sdk.model.api.UserConfiguration
 import org.jellyfin.sdk.model.api.UserDto
 import org.jellyfin.sdk.model.api.UserPolicy
+import org.jellyfin.sdk.model.serializer.UUIDSerializer
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import java.util.UUID
 
 /**
  * Server side configuration for a user, similar to [UserDto] but without the timestamps allowing for more reliable equals
  */
+@Serializable
 data class ServerUserConfig(
     val id: UUID,
     val name: String? = null,

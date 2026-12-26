@@ -16,6 +16,7 @@ import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.qualifiers.ActivityContext
 import dagger.hilt.android.scopes.ActivityScoped
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.supervisorScope
@@ -45,7 +46,10 @@ class UserSwitchListener
                 serverRepository.currentUserFlow
                     .distinctUntilChanged { old, new ->
                         old?.id == new?.id && old?.uiLanguage == new?.uiLanguage
-                    }.collectLatest { user ->
+                    }
+                    // Whatever failed while the server couldn't be reached is redone
+                    .combine(serverRepository.reconnects) { user, _ -> user }
+                    .collectLatest { user ->
                         Timber.d("UserSwitch: %s", user?.id)
                         seerrServerRepository.clear()
                         seerrServerRepository.setSignInPending(user != null && BuildConfig.DISCOVER_ENABLED)
@@ -84,7 +88,15 @@ class UserSwitchListener
 
                     launchIO {
                         // Check for home settings
-                        homeSettingsService.loadCurrentSettings(user)
+                        try {
+                            homeSettingsService.loadCurrentSettings(user)
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            Timber.e(ex, "Error loading home settings")
+                            // Loads them again once the server can be reached
+                            serverRepository.reportFailure(ex)
+                        }
                     }
 
                     if (BuildConfig.DISCOVER_ENABLED) {

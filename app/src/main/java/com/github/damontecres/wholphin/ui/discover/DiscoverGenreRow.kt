@@ -1,16 +1,11 @@
 package com.github.damontecres.wholphin.ui.discover
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
-import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.Cards
 import com.github.damontecres.wholphin.ui.cards.GenreCard
 import com.github.damontecres.wholphin.ui.cards.ItemRow
@@ -36,21 +31,12 @@ fun DiscoverGenreRow(
         DataLoadingState.Loading,
         DataLoadingState.Pending,
         -> {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            LoadingCardsRow(
+                title = title.getString(),
+                cardHeight = Cards.heightEpisode,
+                aspectRatio = AspectRatios.WIDE,
                 modifier = modifier,
-            ) {
-                Text(
-                    text = title.getString(),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = stringResource(R.string.loading),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-            }
+            )
         }
 
         is DataLoadingState.Success<List<Genre>> -> {

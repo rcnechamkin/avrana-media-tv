@@ -21,6 +21,7 @@ import com.github.damontecres.wholphin.test.currentUser
 import com.github.damontecres.wholphin.test.server
 import com.github.damontecres.wholphin.test.user
 import com.github.damontecres.wholphin.ui.nav.Destination
+import com.github.damontecres.wholphin.util.ServerConnection
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
 import com.github.damontecres.wholphin.util.reset
@@ -33,9 +34,13 @@ import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.model.UUID
 import org.junit.After
@@ -428,5 +433,40 @@ class TestMainActivityViewModel {
                     destination is SetupDestination.ServerList,
                 )
             }
+        }
+
+    @Test
+    fun `the server is looked for until it answers`() =
+        runTest(testDispatcher) {
+            val connection = MutableStateFlow(ServerConnection.UNCONFIRMED)
+            every { serverRepository.connection } returns connection
+            coEvery { serverRepository.awaitCheckRequest(any()) } coAnswers { delay(5_000) }
+            var checks = 0
+            coEvery { serverRepository.checkSession() } coAnswers {
+                checks++
+                connection.value = if (checks < 3) ServerConnection.OFFLINE else ServerConnection.CONNECTED
+                null
+            }
+            val job = launch { viewModel.watchConnection() }
+            runCurrent()
+            Assert.assertEquals(1, checks)
+            advanceTimeBy(60_000)
+            Assert.assertEquals(3, checks)
+            job.cancel()
+        }
+
+    @Test
+    fun `a refused user goes to the profiles`() =
+        runTest(testDispatcher) {
+            val connection = MutableStateFlow(ServerConnection.UNCONFIRMED)
+            every { serverRepository.connection } returns connection
+            coEvery { serverRepository.checkSession() } coAnswers {
+                connection.value = ServerConnection.CONNECTED
+                server
+            }
+            val job = launch { viewModel.watchConnection() }
+            runCurrent()
+            verify(exactly = 1) { setupNavigationManager.navigateTo(SetupDestination.UserList(server)) }
+            job.cancel()
         }
 }

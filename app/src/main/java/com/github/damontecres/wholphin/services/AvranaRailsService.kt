@@ -4,6 +4,11 @@ import com.github.damontecres.wholphin.api.seerr.RequestApi
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.ui.HomeItemFields
 import com.github.damontecres.wholphin.ui.SlimItemFields
+import java.time.LocalDateTime
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -24,10 +29,6 @@ import org.jellyfin.sdk.model.api.SortOrder
 import org.jellyfin.sdk.model.api.request.GetSimilarItemsRequest
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
 import timber.log.Timber
-import java.time.LocalDateTime
-import java.util.UUID
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Avrana Media home rails, built from Jellyfin and Seerr:
@@ -45,6 +46,9 @@ class AvranaRailsService
         private val latestNextUpService: LatestNextUpService,
     ) {
         private val fields = HomeItemFields + listOf(ItemFields.DATE_CREATED)
+
+        /** The films in each collection, so that every visit to the home page doesn't ask for dozens of collections */
+        private val collectionFilms = ConcurrentHashMap<Triple<UUID, UUID, Int?>, List<UUID>>()
 
         /** Unwatched library items from the member's own Seerr requests that are now available. Empty without Seerr. */
         suspend fun requestedAvailable(
@@ -202,16 +206,22 @@ class AvranaRailsService
                     started
                         .map { box ->
                             async {
-                                semaphore.withPermit {
-                                    api.libraryApi
-                                        .getItems(
-                                            userId = userId,
-                                            parentId = box.id,
-                                            includeItemTypes = listOf(BaseItemKind.MOVIE),
-                                            enableUserData = false,
-                                        ).content.items
-                                        .mapNotNull { recent[it.id] }
-                                }
+                                // A different number of items means that the collection has changed
+                                val key = Triple(userId, box.id, box.recursiveItemCount)
+                                val films =
+                                    collectionFilms[key]
+                                        ?: semaphore.withPermit {
+                                            api.libraryApi
+                                                .getItems(
+                                                    userId = userId,
+                                                    parentId = box.id,
+                                                    includeItemTypes = listOf(BaseItemKind.MOVIE),
+                                                    enableUserData = false,
+                                                ).content.items
+                                                .map { it.id }
+                                                .also { collectionFilms[key] = it }
+                                        }
+                                films.mapNotNull { recent[it] }
                             }
                         }.awaitAll()
                         .flatten()

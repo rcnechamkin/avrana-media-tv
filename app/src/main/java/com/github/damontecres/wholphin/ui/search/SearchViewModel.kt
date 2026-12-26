@@ -17,6 +17,7 @@ import com.github.damontecres.wholphin.services.LiveTvService
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.NavDrawerService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.SearchSuggestionService
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.UserPreferencesService
@@ -37,6 +38,7 @@ import com.github.damontecres.wholphin.ui.toBaseItems
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.SearchRelevance
+import com.github.damontecres.wholphin.util.TitleSuggestions
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -44,6 +46,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +84,7 @@ class SearchViewModel
         private val liveTvService: LiveTvService,
         private val keyValueService: KeyValueService,
         private val navDrawerService: NavDrawerService,
+        private val suggestionService: SearchSuggestionService,
     ) : ViewModel(),
         ContextMenuProvider {
         val seerrActive =
@@ -100,6 +104,11 @@ class SearchViewModel
 
         private val _programDialogState = MutableStateFlow(ProgramDialogState())
         val programDialogState: StateFlow<ProgramDialogState> = _programDialogState
+
+        private val _suggestions = MutableStateFlow(SearchSuggestions())
+        val suggestions: StateFlow<SearchSuggestions> = _suggestions
+        private var typedQuery: String = ""
+        private var suggestJob: Job? = null
 
         private var userLibraryTypes: Set<BaseItemKind> = emptySet()
 
@@ -183,12 +192,48 @@ class SearchViewModel
             return searchableTypes
         }
 
+        /** Avrana: updates the suggestions for what has been typed so far, without waiting for the server */
+        fun updateSuggestions(query: String) {
+            typedQuery = query
+            suggestJob?.cancel()
+            suggestJob =
+                viewModelScope.launchDefault {
+                    val updated =
+                        if (query.isBlank()) {
+                            SearchSuggestions(recent = suggestionService.recentSearches().first())
+                        } else {
+                            SearchSuggestions(
+                                titles = suggestionService.suggest(query, includeOnline = state.value.discoverEnabled),
+                            )
+                        }
+                    ensureActive()
+                    _suggestions.value = updated
+                }
+        }
+
+        fun rememberSearch(query: String) {
+            viewModelScope.launchIO { suggestionService.addRecentSearch(query) }
+        }
+
+        fun clearRecentSearches() {
+            viewModelScope.launchIO {
+                suggestionService.clearRecentSearches()
+                if (typedQuery.isBlank()) _suggestions.value = SearchSuggestions()
+            }
+        }
+
+        /**
+         * @param committed the user asked for exactly this, by voice, a suggestion or the search key. Otherwise they are
+         * probably still typing, so the previous results stay up until the new ones replace them.
+         */
         fun search(
             query: String?,
             combined: Boolean = false,
             force: Boolean = false,
+            committed: Boolean = false,
         ) {
-            if (currentQuery == query && combinedMode == combined && !force) {
+            val stillSearching = searchJob?.isActive == true
+            if (currentQuery == query && combinedMode == combined && !force && !(committed && stillSearching)) {
                 return
             }
             currentQuery = query
@@ -199,15 +244,18 @@ class SearchViewModel
             searchJob = job
             val scope = CoroutineScope(viewModelScope.coroutineContext + job)
             if (query.isNotNullOrBlank()) {
-                _state.update {
-                    it.copy(
+                fun SearchResult?.whileSearching() = this?.takeIf { !committed && it.hasItems } ?: SearchResult.Searching
+                _state.update { old ->
+                    old.copy(
                         results =
                             SnapshotStateMap<BaseItemKind, SearchResult>().apply {
-                                it.includedSearchableTypes.forEach {
-                                    put(it, SearchResult.Searching)
+                                old.includedSearchableTypes.forEach {
+                                    put(it, old.results[it].whileSearching())
                                 }
                             },
-                        combinedResults = SearchResult.Searching,
+                        combinedResults = old.combinedResults.whileSearching(),
+                        seerrResults = if (committed) SearchResult.NoQuery else old.seerrResults,
+                        similar = old.similar.takeIf { !committed },
                     )
                 }
                 if (combined) {
@@ -218,6 +266,8 @@ class SearchViewModel
                     }
                 }
                 scope.searchSeerr(query)
+                // So that it stops being active once everything above has finished
+                job.complete()
             } else {
                 _state.update {
                     it.copy(
@@ -229,6 +279,7 @@ class SearchViewModel
                             },
                         combinedResults = SearchResult.NoQuery,
                         seerrResults = SearchResult.NoQuery,
+                        similar = null,
                     )
                 }
             }
@@ -291,6 +342,8 @@ class SearchViewModel
                         items.sortedWith(
                             compareBy<BaseItem> { SearchRelevance.score(it, query) },
                         )
+                    // An older search must not write over the newer one's results
+                    ensureActive()
                     Timber.v("Search finished for %s, %s results", type, sorted.size)
                     _state.value.results[type] = SearchResult.Success(sorted)
                 } catch (ex: CancellationException) {
@@ -324,6 +377,7 @@ class SearchViewModel
                         items.sortedWith(
                             compareBy<BaseItem> { SearchRelevance.score(it, query) },
                         )
+                    ensureActive()
                     Timber.v("searchCombined complete %s results", sorted.size)
                     _state.update { it.copy(combinedResults = SearchResult.Success(sorted)) }
                 } catch (ex: CancellationException) {
@@ -358,14 +412,22 @@ class SearchViewModel
         private fun CoroutineScope.searchSeerr(query: String) {
             launchIO {
                 if (seerrActive.first() && state.value.discoverEnabled) {
-                    _state.update { it.copy(seerrResults = SearchResult.Searching) }
+                    _state.update {
+                        it.copy(seerrResults = it.seerrResults.takeIf { r -> r.hasItems } ?: SearchResult.Searching)
+                    }
                     try {
                         val results =
                             seerrService
                                 .search(query)
                                 .map { seerrService.createDiscoverItem(it) }
                                 .filter { it.type == SeerrItemType.MOVIE || it.type == SeerrItemType.TV }
+                        ensureActive()
                         _state.update { it.copy(seerrResults = SearchResult.SuccessSeerr(results)) }
+                        suggestionService.addOnline(results)
+                        if (typedQuery.isNotBlank()) updateSuggestions(typedQuery)
+                        val similar = findSimilar(query, results)
+                        ensureActive()
+                        _state.update { it.copy(similar = similar) }
                     } catch (ex: CancellationException) {
                         throw ex
                     } catch (ex: Exception) {
@@ -376,8 +438,32 @@ class SearchViewModel
             }
         }
 
+        /**
+         * Avrana: when the title searched for isn't in the library, what is there that people who like it also like
+         */
+        private suspend fun findSimilar(
+            query: String,
+            results: List<DiscoverItem>,
+        ): SimilarTitles? {
+            val missing = missingTitle(query, results) ?: return null
+            return try {
+                val items = seerrService.recommendations(missing).filter { it.jellyfinItemId != null }
+                if (items.isEmpty()) null else SimilarTitles(missing.title.orEmpty(), SearchResult.SuccessSeerr(items))
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                // Only an extra, so not worth an error on screen
+                Timber.w(ex, "Error finding titles similar to %s", missing.id)
+                null
+            }
+        }
+
         init {
             addCloseable(voiceInputManager)
+            viewModelScope.launchIO {
+                suggestionService.prepare()
+                updateSuggestions(typedQuery)
+            }
         }
 
         override fun navigateTo(destination: Destination) {
@@ -613,9 +699,40 @@ sealed interface SearchResult {
     ) : SearchResult
 }
 
+/** Whether there is something on screen worth keeping while newer results load */
+internal val SearchResult.hasItems: Boolean
+    get() =
+        when (this) {
+            is SearchResult.Success -> items.isNotEmpty()
+            is SearchResult.SuccessSeerr -> items.isNotEmpty()
+            else -> false
+        }
+
+/** Titles in the library that are similar to [title], which isn't */
+data class SimilarTitles(
+    val title: String,
+    val result: SearchResult.SuccessSeerr,
+)
+
+/**
+ * The title the user is most likely after, if the library doesn't have it.
+ *
+ * Only once enough was typed that the best match is no longer a coincidence.
+ */
+internal fun missingTitle(
+    query: String,
+    results: List<DiscoverItem>,
+): DiscoverItem? {
+    val q = TitleSuggestions.fold(query)
+    if (q.length < 4) return null
+    val matching = results.filter { TitleSuggestions.fold(it.title.orEmpty()).startsWith(q) }
+    return matching.firstOrNull()?.takeIf { matching.none { match -> match.jellyfinItemId != null } }
+}
+
 data class SearchState(
     val results: SnapshotStateMap<BaseItemKind, SearchResult> = SnapshotStateMap(),
     val seerrResults: SearchResult = SearchResult.NoQuery,
+    val similar: SimilarTitles? = null,
     val combinedResults: SearchResult = SearchResult.NoQuery,
     val possibleSearchableTypes: List<BaseItemKind> = emptyList(),
     val includedSearchableTypes: List<BaseItemKind> = emptyList(),

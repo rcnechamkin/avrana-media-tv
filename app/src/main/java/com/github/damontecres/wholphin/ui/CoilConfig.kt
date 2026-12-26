@@ -8,6 +8,7 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
+import coil3.memoryCacheMaxSizePercentWhileInBackground
 import coil3.network.CacheStrategy
 import coil3.network.ConnectivityChecker
 import coil3.network.NetworkRequest
@@ -19,6 +20,7 @@ import coil3.request.crossfade
 import coil3.util.DebugLogger
 import com.github.damontecres.wholphin.preferences.AppPreference
 import com.github.damontecres.wholphin.preferences.AppPreferences
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import timber.log.Timber
 import kotlin.time.ExperimentalTime
@@ -43,6 +45,8 @@ fun CoilConfig(
     enableCache = enableCache,
 )
 
+private const val MAX_IMAGE_REQUESTS_PER_HOST = 16
+
 /**
  * Configure Coil image loading
  */
@@ -56,8 +60,15 @@ fun CoilConfig(
 ) {
     val client =
         remember(okHttpClient, debugLogging) {
-            if (debugLogging) {
+            // Avrana: images get their own queue. On the shared one, only 5 requests per server run at a time,
+            // so posters waited behind slow Discover requests to the same server
+            val imageClient =
                 okHttpClient
+                    .newBuilder()
+                    .dispatcher(Dispatcher().apply { maxRequestsPerHost = MAX_IMAGE_REQUESTS_PER_HOST })
+                    .build()
+            if (debugLogging) {
+                imageClient
                     .newBuilder()
                     .addInterceptor {
                         val start = System.currentTimeMillis()
@@ -68,7 +79,7 @@ fun CoilConfig(
                         res
                     }.build()
             } else {
-                okHttpClient
+                imageClient
             }
         }
     setSingletonImageLoaderFactory { ctx ->
@@ -90,6 +101,8 @@ fun CoilConfig(
                     diskCache(null)
                 }
             }.crossfade(false)
+            // Avrana: TVs are short on memory, so give most of it back while another app is on screen
+            .memoryCacheMaxSizePercentWhileInBackground(.25)
             .logger(if (debugLogging) DebugLogger() else null)
             .components {
                 add(

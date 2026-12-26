@@ -29,7 +29,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.imageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import com.github.damontecres.wholphin.R
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.filter.DiscoverFilter
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.DiscoverRating
@@ -37,6 +41,9 @@ import com.github.damontecres.wholphin.data.model.QuickDetailsData
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.CachedDiscoverGenre
+import com.github.damontecres.wholphin.services.CachedDiscoverRow
+import com.github.damontecres.wholphin.services.DiscoverCache
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.ui.components.Genre
@@ -60,6 +67,7 @@ import com.github.damontecres.wholphin.util.successValue
 import com.google.common.cache.CacheBuilder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.jellyfin.sdk.model.UUID
@@ -75,6 +83,8 @@ class SeerrDiscoverViewModel
         private val seerrService: SeerrService,
         val navigationManager: NavigationManager,
         private val backdropService: BackdropService,
+        private val serverRepository: ServerRepository,
+        private val discoverCache: DiscoverCache,
     ) : ViewModel() {
         val state = MutableStateFlow<DiscoverState>(DiscoverState())
         val rating = MutableStateFlow<Map<Int, DiscoverRating>>(mapOf())
@@ -83,27 +93,7 @@ class SeerrDiscoverViewModel
             viewModelScope.launchIO {
                 backdropService.clearBackdrop()
             }
-            fetchAndUpdateState(seerrService::discoverMovies) {
-                this.copy(
-                    movies =
-                        DiscoverRowData(
-                            ResStringProvider(R.string.movies_title),
-                            it,
-                            DiscoverRequestType.DISCOVER_MOVIES,
-                        ),
-                )
-            }
-            fetchAndUpdateState(seerrService::discoverTv) {
-                this.copy(
-                    tv =
-                        DiscoverRowData(
-                            ResStringProvider(R.string.tv_shows_title),
-                            it,
-                            DiscoverRequestType.DISCOVER_TV,
-                        ),
-                )
-            }
-            fetchAndUpdateState(seerrService::trending) {
+            fetchAndUpdateState(DiscoverRequestType.TRENDING, seerrService::trending) {
                 this.copy(
                     trending =
                         DiscoverRowData(
@@ -113,7 +103,27 @@ class SeerrDiscoverViewModel
                         ),
                 )
             }
-            fetchAndUpdateState(seerrService::upcomingMovies) {
+            fetchAndUpdateState(DiscoverRequestType.DISCOVER_MOVIES, seerrService::discoverMovies) {
+                this.copy(
+                    movies =
+                        DiscoverRowData(
+                            ResStringProvider(R.string.movies_title),
+                            it,
+                            DiscoverRequestType.DISCOVER_MOVIES,
+                        ),
+                )
+            }
+            fetchAndUpdateState(DiscoverRequestType.DISCOVER_TV, seerrService::discoverTv) {
+                this.copy(
+                    tv =
+                        DiscoverRowData(
+                            ResStringProvider(R.string.tv_shows_title),
+                            it,
+                            DiscoverRequestType.DISCOVER_TV,
+                        ),
+                )
+            }
+            fetchAndUpdateState(DiscoverRequestType.UPCOMING_MOVIES, seerrService::upcomingMovies) {
                 this.copy(
                     upcomingMovies =
                         DiscoverRowData(
@@ -123,7 +133,7 @@ class SeerrDiscoverViewModel
                         ),
                 )
             }
-            fetchAndUpdateState(seerrService::upcomingTv) {
+            fetchAndUpdateState(DiscoverRequestType.UPCOMING_TV, seerrService::upcomingTv) {
                 this.copy(
                     upcomingTv =
                         DiscoverRowData(
@@ -133,103 +143,120 @@ class SeerrDiscoverViewModel
                         ),
                 )
             }
-            viewModelScope.launchIO {
-                val movieGenres =
-                    try {
-                        val result = seerrService.api.searchApi.discoverGenresliderMovieGet()
-                        val genres =
-                            result
-                                .filter { it.id != null && it.name != null }
-                                .map {
-                                    val id = it.id!!.toUUID()
-                                    val imageUrl =
-                                        it.backdrops?.randomOrNull()?.let { path ->
-                                            seerrService.createImageUrl(
-                                                imageType = ImageType.BACKDROP,
-                                                path = path,
-                                                mediaInfo = null,
-                                                // Don't need high resolution
-                                                backdropWidth = 1280,
-                                                backdropHeight = 720,
-                                            )
-                                        }
-                                    Genre(
-                                        id = id,
-                                        name = it.name!!,
-                                        imageUrl = imageUrl,
-                                    )
-                                }
-                        Timber.v("Got %s movie genres", genres.size)
-                        DataLoadingState.Success(genres)
-                    } catch (ex: Exception) {
-                        Timber.e(ex, "Error getting movie genres")
-                        DataLoadingState.Error(ex)
-                    }
-                state.update {
-                    it.copy(
-                        movieGenres = movieGenres,
-                    )
-                }
-            }
+            fetchGenres(
+                row = "GENRES_MOVIE",
+                getData = {
+                    seerrService.api.searchApi
+                        .discoverGenresliderMovieGet()
+                        .mapNotNull { createGenre(it.id, it.name, it.backdrops) }
+                },
+            ) { copy(movieGenres = it) }
+            fetchGenres(
+                row = "GENRES_TV",
+                getData = {
+                    seerrService.api.searchApi
+                        .discoverGenresliderTvGet()
+                        .mapNotNull { createGenre(it.id, it.name, it.backdrops) }
+                },
+            ) { copy(tvGenres = it) }
+        }
 
+        private suspend fun createGenre(
+            id: Int?,
+            name: String?,
+            backdrops: List<String>?,
+        ): CachedDiscoverGenre? {
+            if (id == null || name == null) return null
+            // Avrana: not random, so the same picture comes from the image cache next time. Picked by id
+            // because related genres often share their first picture.
+            val path = backdrops?.takeIf { it.isNotEmpty() }?.let { it[id.mod(it.size)] }
+            return CachedDiscoverGenre(
+                id = id,
+                name = name,
+                imageUrl =
+                    path?.let {
+                        seerrService.createImageUrl(
+                            imageType = ImageType.BACKDROP,
+                            path = it,
+                            mediaInfo = null,
+                            // Don't need high resolution
+                            backdropWidth = 1280,
+                            backdropHeight = 720,
+                        )
+                    },
+            )
+        }
+
+        private fun fetchGenres(
+            row: String,
+            getData: suspend () -> List<CachedDiscoverGenre>,
+            copyFunc: DiscoverState.(DataLoadingState<List<Genre>>) -> DiscoverState,
+        ) = fetchRow(
+            row = row,
+            getData = { CachedDiscoverRow(genres = getData()) },
+            toData = { cached -> cached.genres.map { Genre(it.id.toUUID(), it.name, it.imageUrl) } },
+            imageUrls = { cached -> cached.genres.map { it.imageUrl } },
+            copyFunc = copyFunc,
+        )
+
+        private fun fetchAndUpdateState(
+            type: DiscoverRequestType,
+            getData: suspend () -> List<DiscoverItem>,
+            copyFunc: DiscoverState.(DataLoadingState<List<DiscoverItem>>) -> DiscoverState,
+        ) = fetchRow(
+            row = type.name,
+            getData = { CachedDiscoverRow(items = getData()) },
+            toData = { it.items },
+            imageUrls = { cached -> cached.items.map { it.posterUrl } },
+            copyFunc = copyFunc,
+        )
+
+        /** Avrana: show the row as it was last time right away, then replace it with the server's answer */
+        private fun <T> fetchRow(
+            row: String,
+            getData: suspend () -> CachedDiscoverRow,
+            toData: (CachedDiscoverRow) -> List<T>,
+            imageUrls: (CachedDiscoverRow) -> List<String?>,
+            copyFunc: DiscoverState.(DataLoadingState<List<T>>) -> DiscoverState,
+        ) {
+            state.update { copyFunc.invoke(it, DataLoadingState.Loading) }
             viewModelScope.launchIO {
-                val tvGenres =
-                    try {
-                        val result = seerrService.api.searchApi.discoverGenresliderTvGet()
-                        val genres =
-                            result
-                                .filter { it.id != null && it.name != null }
-                                .map {
-                                    val id = it.id!!.toUUID()
-                                    val imageUrl =
-                                        it.backdrops?.randomOrNull()?.let { path ->
-                                            seerrService.createImageUrl(
-                                                imageType = ImageType.BACKDROP,
-                                                path = path,
-                                                mediaInfo = null,
-                                                // Don't need high resolution
-                                                backdropWidth = 1280,
-                                                backdropHeight = 720,
-                                            )
-                                        }
-                                    Genre(
-                                        id = id,
-                                        name = it.name!!,
-                                        imageUrl = imageUrl,
-                                    )
-                                }
-                        Timber.v("Got %s tv genres", genres.size)
-                        DataLoadingState.Success(genres)
-                    } catch (ex: Exception) {
-                        Timber.e(ex, "Error getting tv genres")
-                        DataLoadingState.Error(ex)
+                val userId = serverRepository.currentUser?.id
+                val cached =
+                    userId
+                        ?.let { discoverCache.get(it, row) }
+                        ?.takeIf { toData(it).isNotEmpty() }
+                if (cached != null) {
+                    state.update { copyFunc.invoke(it, DataLoadingState.Success(toData(cached))) }
+                }
+                try {
+                    val result = getData.invoke()
+                    state.update { copyFunc.invoke(it, DataLoadingState.Success(toData(result))) }
+                    if (userId != null) discoverCache.put(userId, row, result)
+                    prefetchImages(imageUrls(result))
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Timber.e(ex, "Error fetching Discover row %s", row)
+                    if (cached == null) {
+                        state.update { copyFunc.invoke(it, DataLoadingState.Error(ex)) }
                     }
-                state.update {
-                    it.copy(
-                        tvGenres = tvGenres,
-                    )
                 }
             }
         }
 
-        private fun fetchAndUpdateState(
-            getData: suspend () -> List<DiscoverItem>,
-            copyFunc: DiscoverState.(DataLoadingState<List<DiscoverItem>>) -> DiscoverState,
-        ) {
-            viewModelScope.launchIO {
-                state.update {
-                    copyFunc.invoke(it, DataLoadingState.Loading)
-                }
-                try {
-                    val results = getData.invoke()
-                    state.update {
-                        copyFunc.invoke(it, DataLoadingState.Success(results))
-                    }
-                } catch (ex: Exception) {
-                    state.update {
-                        copyFunc.invoke(it, DataLoadingState.Error(ex))
-                    }
-                }
+        /** Avrana: download the first images of a row, so they're there when scrolling down to it */
+        private fun prefetchImages(urls: List<String?>) {
+            urls.filterNotNull().take(PREFETCH_IMAGES).forEach { url ->
+                context.imageLoader.enqueue(
+                    ImageRequest
+                        .Builder(context)
+                        .data(url)
+                        // Only to disk: decode tiny and keep nothing in memory
+                        .size(16)
+                        .memoryCachePolicy(CachePolicy.DISABLED)
+                        .build(),
+                )
             }
         }
 
@@ -293,6 +320,9 @@ class SeerrDiscoverViewModel
         }
     }
 
+/** About as many cards as fit across the screen */
+private const val PREFETCH_IMAGES = 7
+
 fun Int.toUUID() = UUID(0L, toLong())
 
 fun UUID.toInt() = leastSignificantBits.toInt()
@@ -346,7 +376,7 @@ fun SeerrDiscoverPage(
     val focusRequesters = remember { List(LAST_ROW + 1) { FocusRequester() } }
     var position by rememberPosition(0, -1)
     val focusedItem: DiscoverFocusedItem? =
-        remember(position) {
+        remember(position, state) {
             position.let {
                 val discoverRow =
                     when (position.row) {
@@ -403,8 +433,10 @@ fun SeerrDiscoverPage(
         viewModel.updateBackdrop(focusedItem)
     }
     var firstFocused by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(state.trending) {
-        if (!firstFocused && state.trending.items is DataLoadingState.Success<*>) {
+    // Avrana: not on every change, an update from the server must not pull the focus back here
+    val trendingLoaded = state.trending.items is DataLoadingState.Success<*>
+    LaunchedEffect(trendingLoaded) {
+        if (!firstFocused && trendingLoaded) {
             firstFocused = focusRequesters.getOrNull(0)?.tryRequestFocus("discover") == true
         } else if (firstFocused) {
             focusRequesters.getOrNull(position.row)?.tryRequestFocus()

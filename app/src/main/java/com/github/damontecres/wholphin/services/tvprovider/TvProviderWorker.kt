@@ -132,7 +132,19 @@ class TvProviderWorker
                     currentItems.filterNot { it.internalProviderId in potentialItemsToAddIds }
 
                 val userRemoved = currentItems.filterNot { it.isBrowsable }
-                val userRemovedIds = userRemoved.map { it.internalProviderId }
+                // Deleting the hidden rows also deletes the only sign that they were hidden, so remember that here
+                val watchNextPrefs = context.getSharedPreferences("watch_next", Context.MODE_PRIVATE)
+                val hidden =
+                    hiddenFromWatchNext(
+                        remembered = watchNextPrefs.getStringSet("hidden", null).orEmpty(),
+                        newlyHidden = userRemoved.mapNotNull { it.internalProviderId }.toSet(),
+                        positions =
+                            potentialItemsToAdd.associate {
+                                it.id.toString() to (it.data.userData?.playbackPositionTicks ?: 0L)
+                            },
+                    )
+                watchNextPrefs.edit { putStringSet("hidden", hidden) }
+                val userRemovedIds = hidden.map { it.substringBefore('|') }.toSet()
                 Timber.v("toRemove (%s)=%s", toRemove.size, toRemove.map { it.internalProviderId })
                 val toAdd =
                     potentialItemsToAdd.filter { it.id.toString() !in currentItemIds && it.id.toString() !in userRemovedIds }
@@ -144,6 +156,19 @@ class TvProviderWorker
                     .forEach {
                         context.contentResolver.delete(it, null, null)
                     }
+
+                // Keep the progress of the ones that stay up to date
+                val potentialById = potentialItemsToAdd.associateBy { it.id.toString() }
+                (currentItems - toRemove.toSet() - userRemoved.toSet()).forEach { program ->
+                    potentialById[program.internalProviderId]?.let {
+                        context.contentResolver.update(
+                            TvContractCompat.buildWatchNextProgramUri(program.id),
+                            convert(it).toContentValues(),
+                            null,
+                            null,
+                        )
+                    }
+                }
 
                 // Add new ones
                 val addedCount =
@@ -224,7 +249,8 @@ class TvProviderWorker
                         dto.userData
                             ?.lastPlayedDate
                             ?.atZone(ZoneId.systemDefault())
-                            ?.toEpochSecond()
+                            ?.toInstant()
+                            ?.toEpochMilli()
                             ?: Date().time, // TODO
                     )
 
@@ -425,3 +451,19 @@ fun <T> Cursor.map(transform: (Cursor) -> T): List<T> =
             }
         }
     }
+
+/**
+ * Avrana: which items the user has hidden from the launcher's row, each as "id|position".
+ *
+ * An item is only offered again after more of it was watched, or once it has left the list in between.
+ */
+internal fun hiddenFromWatchNext(
+    remembered: Set<String>,
+    newlyHidden: Set<String>,
+    positions: Map<String, Long>,
+): Set<String> =
+    positions
+        .map { (id, position) -> id to "$id|$position" }
+        .filter { (id, key) -> key in remembered || id in newlyHidden }
+        .map { it.second }
+        .toSet()

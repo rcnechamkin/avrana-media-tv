@@ -136,6 +136,28 @@ class SeerrService
                 null
             }
 
+        /** Avrana: what people who like this title also like, as recommended by TMDB */
+        suspend fun recommendations(item: DiscoverItem): List<DiscoverItem> =
+            when (item.type) {
+                SeerrItemType.MOVIE -> {
+                    api.moviesApi
+                        .movieMovieIdRecommendationsGet(movieId = item.id)
+                        .results
+                        ?.map { createDiscoverItem(it) }
+                }
+
+                SeerrItemType.TV -> {
+                    api.tvApi
+                        .tvTvIdRecommendationsGet(tvId = item.id)
+                        .results
+                        ?.map { createDiscoverItem(it) }
+                }
+
+                else -> {
+                    null
+                }
+            }.orEmpty()
+
         /**
          * Get the combined movie & TV credits of a person as [DiscoverItem]s
          *
@@ -205,6 +227,13 @@ class SeerrService
                     return imageUrlService.getItemImageUrl(
                         itemId = itemId,
                         imageType = imageType,
+                        // Avrana: the original can be several MB; ask for the size TMDB would give
+                        maxWidth =
+                            when (imageType) {
+                                ImageType.PRIMARY -> 500
+                                ImageType.BACKDROP -> backdropWidth
+                                else -> null
+                            },
                     )
                 }
             }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Avrana Media search suggestions (not translated). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="avrana_search_in_library">In your library</string>
+    <string name="avrana_search_not_in_library">Not in your library</string>
+    <string name="avrana_search_recent">Recent search</string>
+    <string name="avrana_search_clear_recent">Clear recent searches</string>
+    <string name="avrana_search_similar">Ready to Watch, Similar to %1$s</string>
+    <string name="avrana_key_space">Space</string>
+    <string name="avrana_key_delete">Delete</string>
+    <string name="avrana_key_clear">Clear</string>
+</resources>

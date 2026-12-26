@@ -617,23 +617,24 @@ class SeriesViewModel
             peopleInEpisodeJob?.cancel()
             if (state.value.peopleInEpisode.itemId != item.id) {
                 _state.update { it.copy(peopleInEpisode = PeopleInItem()) }
-                val result =
-                    peopleInEpisodeCache
-                        .get(item.id) {
-                            viewModelScope.async(WholphinDispatchers.IO) {
-                                val list =
-                                    api.libraryApi
-                                        .getItem(item.id)
-                                        .content.people
-                                        ?.map { Person.fromDto(context, it, api) }
-                                        .orEmpty()
-
-                                PeopleInItem(item.id, list)
-                            }
-                        }
                 peopleInEpisodeJob =
                     viewModelScope.launch(ExceptionHandler()) {
+                        // Before asking the server, so that episodes scrolled past are skipped
                         delay(250)
+                        val result =
+                            peopleInEpisodeCache
+                                .get(item.id) {
+                                    viewModelScope.async(WholphinDispatchers.IO) {
+                                        val list =
+                                            api.libraryApi
+                                                .getItem(item.id)
+                                                .content.people
+                                                ?.map { Person.fromDto(context, it, api) }
+                                                .orEmpty()
+
+                                        PeopleInItem(item.id, list)
+                                    }
+                                }
                         val peopleInEpisode = result.await()
                         _state.update { it.copy(peopleInEpisode = peopleInEpisode) }
                     }

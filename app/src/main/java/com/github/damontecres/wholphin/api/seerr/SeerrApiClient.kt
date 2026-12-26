@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.Call
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -29,6 +30,8 @@ class SeerrApiClient(
         okHttpClient
             .newBuilder()
             .cookieJar(cookieJar)
+            // Avrana: Discover makes 7 requests at once, the default lets 5 through
+            .dispatcher(Dispatcher().apply { maxRequestsPerHost = 10 })
             .addInterceptor {
                 Timber.d("SeerrApiClient: ${it.request().method} ${it.request().url}")
                 it.proceed(

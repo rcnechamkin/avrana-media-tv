@@ -26,6 +26,10 @@ All branding is a product flavor with its own source set, so upstream files are 
   each app start. Touches `SeerrApiClient.kt`, `SeerrServerRepository.kt`, `UserSwitchListener.kt`, the Seerr
   setup dialog files, `PreferenceUtils.kt`, and adds `AddSeerrServerQuickConnect.kt` + `values/strings_avrana_seerr.xml`.
   Needs Quick Connect enabled on Jellyfin and Seerr 3.x (`/auth/jellyfin/quickconnect/*`).
+- Opening without the server: `SavedStateStore.kt` keeps each user's settings, libraries and last home page on the device;
+  `ServerRepository.checkSession` confirms the sign-in afterwards and `reconnects` reloads what failed.
+- Predictive search: `TitleSuggestions.kt` (matching), `SearchSuggestionService.kt` (known titles, recent searches),
+  `SearchSuggestionsRow.kt` and `SearchKeyboard.kt`. `DiscoverCache.kt` keeps the last Discover rows.
 - `avrana/`: the asset generator and the APK signing script; this file.
 
 Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the

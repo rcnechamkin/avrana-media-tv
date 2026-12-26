@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Avrana Media opening without the server (not translated). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="avrana_offline">Can\'t reach the server. Retrying…</string>
+</resources>

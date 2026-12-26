@@ -121,6 +121,8 @@ class LatestNextUpSchedulerService
                     BackoffPolicy.EXPONENTIAL,
                     15.minutes.toJavaDuration(),
                 ).setConstraints(constraints)
+                    // Leave the network to the home page while the app starts
+                    .setInitialDelay(2.minutes.toJavaDuration())
                     .setInputData(
                         workDataOf(
                             LatestNextUpWorker.PARAM_USER_ID to userId.toString(),

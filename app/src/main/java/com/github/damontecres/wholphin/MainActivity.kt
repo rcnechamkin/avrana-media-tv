@@ -69,11 +69,16 @@ import com.github.damontecres.wholphin.ui.theme.getThemeColors
 import com.github.damontecres.wholphin.ui.util.ProvideLocalClock
 import com.github.damontecres.wholphin.util.DebugLogTree
 import com.github.damontecres.wholphin.util.ExceptionHandler
+import com.github.damontecres.wholphin.util.ServerConnection
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.requestSerializersModule
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -363,6 +368,7 @@ class MainActivity : AppCompatActivity() {
         super.onStop()
         Timber.d("onStop")
         screensaverService.stop(true)
+        viewModel.appStop()
         tvProviderSchedulerService.launchOneTimeRefresh()
     }
 
@@ -507,16 +513,54 @@ class MainActivityViewModel
             }
         }
 
+        private var connectionJob: Job? = null
+
         fun appResume() {
             viewModelScope.launchDefault {
                 mutex.withLock {
+                    // Otherwise watchConnection does it, without holding up the start of the app
+                    if (serverRepository.connection.value != ServerConnection.CONNECTED) return@withLock
                     try {
                         Timber.v("Updating userDto")
                         serverRepository.updateUserDto()
+                    } catch (ex: CancellationException) {
+                        throw ex
                     } catch (ex: Exception) {
                         Timber.w(ex, "Error during appResume")
+                        serverRepository.reportFailure(ex)
                     }
                 }
+            }
+            connectionJob?.cancel()
+            connectionJob = viewModelScope.launchDefault { watchConnection() }
+        }
+
+        fun appStop() {
+            connectionJob?.cancel()
+        }
+
+        /**
+         * Avrana: while the app is open, ask the server about a user who was signed in from what is saved on the device,
+         * and keep looking for a server that can't be reached
+         */
+        @VisibleForTesting
+        internal suspend fun watchConnection() {
+            var wait = Duration.ZERO
+            while (true) {
+                if (serverRepository.connection.value == ServerConnection.CONNECTED) {
+                    serverRepository.connection.first { it != ServerConnection.CONNECTED }
+                    wait = Duration.ZERO
+                }
+                if (serverRepository.connection.value == ServerConnection.OFFLINE) {
+                    wait = (wait * 2).coerceIn(FIRST_RETRY, LAST_RETRY)
+                    serverRepository.awaitCheckRequest(wait)
+                }
+                serverRepository.checkSession()?.let { server ->
+                    Timber.i("The server no longer accepts the user")
+                    setupNavigationManager.navigateTo(SetupDestination.UserList(server))
+                }
+                // No verdict, because the user is just being switched
+                if (serverRepository.connection.value == ServerConnection.UNCONFIRMED) delay(1.seconds)
             }
         }
 
@@ -619,6 +663,9 @@ class MainActivityViewModel
             }
         }
     }
+
+private val FIRST_RETRY = 5.seconds
+private val LAST_RETRY = 60.seconds
 
 private val Destination?.isPlayback: Boolean
     get() =

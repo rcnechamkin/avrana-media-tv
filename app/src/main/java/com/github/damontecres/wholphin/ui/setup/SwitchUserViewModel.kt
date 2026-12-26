@@ -17,6 +17,7 @@ import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
+import com.github.damontecres.wholphin.util.isServerUnreachable
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -85,7 +86,14 @@ class SwitchUserViewModel
                 _state.update { SwitchUserState() }
                 try {
                     val serverUsers = getUsers()
-                    val (serverVersion, supported) = checkServerVersion()
+                    val (serverVersion, supported) =
+                        try {
+                            checkServerVersion()
+                        } catch (ex: Exception) {
+                            // Avrana: users who have signed in here before can still open the app
+                            if (!ex.isServerUnreachable || serverUsers.none { it.known }) throw ex
+                            null to ServerVersionSupported.UNKNOWN
+                        }
                     _state.update {
                         it.copy(
                             loading = LoadingState.Success,
@@ -280,9 +288,15 @@ class SwitchUserViewModel
                         }
                 val knownUserIds = knownUsers.map { it.user.id }
                 val publicUsers =
-                    api.userApi
-                        .getPublicUsers()
-                        .content
+                    try {
+                        api.userApi.getPublicUsers().content
+                    } catch (ex: Exception) {
+                        if (!ex.isServerUnreachable || knownUsers.isEmpty()) throw ex
+                        Timber.w(ex, "Server can't be reached, only showing known users")
+                        emptyList()
+                    }
+                val newUsers =
+                    publicUsers
                         .map {
                             JellyfinUser(
                                 id = it.id,
@@ -299,7 +313,7 @@ class SwitchUserViewModel
                             )
                         }
 
-                knownUsers + publicUsers
+                knownUsers + newUsers
             }
 
         private suspend fun checkServerVersion(): Pair<ServerVersion?, ServerVersionSupported> {

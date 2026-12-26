@@ -19,19 +19,25 @@ import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.preferences.AppPreferences
 import com.github.damontecres.wholphin.preferences.BackdropStyle
+import com.github.damontecres.wholphin.services.hilt.IoCoroutineScope
+import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import timber.log.Timber
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Stores state for the backdrop of the app shown on non-full screen pages
@@ -46,7 +52,10 @@ class BackdropService
         @param:ApplicationContext private val context: Context,
         private val imageUrlService: ImageUrlService,
         private val preferences: DataStore<AppPreferences>,
+        @param:IoCoroutineScope private val scope: CoroutineScope,
     ) {
+        private var loadJob: Job? = null
+
         private val extractedColorCache = LruCache<String, ExtractedColors>(50)
 
         private val _backdropFlow = MutableStateFlow<BackdropResult>(BackdropResult.NONE)
@@ -61,7 +70,7 @@ class BackdropService
                     if (item.type == BaseItemKind.GENRE) {
                         item.imageUrlOverride
                     } else {
-                        imageUrlService.getItemImageUrl(item, ImageType.BACKDROP)
+                        imageUrlService.getItemImageUrl(item, ImageType.BACKDROP, fillWidth = BACKDROP_WIDTH)
                     }
                 submit(item.id.toString(), imageUrl)
             }
@@ -73,6 +82,9 @@ class BackdropService
 
         /**
          * Update the backdrop to use the specified URL
+         *
+         * Returns right away, so pages don't wait for the picture. A newer backdrop cancels the previous one, so
+         * scrolling past items doesn't download all of their pictures.
          */
         suspend fun submit(
             itemId: String,
@@ -85,7 +97,10 @@ class BackdropService
                         imageUrl = null,
                     )
                 }
-                extractColors(itemId, imageUrl)
+                synchronized(this@BackdropService) {
+                    loadJob?.cancel()
+                    loadJob = scope.launch(ExceptionHandler()) { extractColors(itemId, imageUrl) }
+                }
             }
         }
 
@@ -147,6 +162,8 @@ class BackdropService
                         ImageRequest
                             .Builder(context)
                             .data(imageUrl)
+                            // The colors are the same on a small copy, which needs far less memory
+                            .size(COLOR_SAMPLE_SIZE)
                             .allowHardware(false)
                             .bitmapConfig(Bitmap.Config.ARGB_8888)
                             .build()
@@ -161,6 +178,8 @@ class BackdropService
                     } else {
                         ExtractedColors.DEFAULT
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Timber.e(e, "Error extracting colors from URL: $imageUrl")
                     ExtractedColors.DEFAULT
@@ -246,6 +265,12 @@ class BackdropService
 
         fun clearColorCache() {
             extractedColorCache.evictAll()
+        }
+
+        companion object {
+            /** The backdrop covers 70% of the width of a 1080p screen */
+            private const val BACKDROP_WIDTH = 1344
+            private const val COLOR_SAMPLE_SIZE = 256
         }
     }
 

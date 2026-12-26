@@ -15,6 +15,7 @@ import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
 import com.github.damontecres.wholphin.ui.nav.ServerNavDrawerItem
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.WholphinDispatchers
+import com.github.damontecres.wholphin.util.isServerUnreachable
 import com.github.damontecres.wholphin.util.supportedCollectionTypes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -52,6 +53,7 @@ class NavDrawerService
         private val serverPreferencesDao: ServerPreferencesDao,
         private val seerrServerRepository: SeerrServerRepository,
         private val musicService: MusicService,
+        private val savedStateStore: SavedStateStore,
     ) {
         private val _state = MutableStateFlow(NavDrawerItemState())
         val state: StateFlow<NavDrawerItemState> = _state
@@ -62,7 +64,8 @@ class NavDrawerService
                 serverRepository.currentUserFlow,
                 serverRepository.currentUserDtoFlow,
                 seerrServerRepository.active,
-            ) { user, userDto, discoverActive ->
+                serverRepository.reconnects,
+            ) { user, userDto, discoverActive, _ ->
                 Triple(user, userDto, discoverActive)
             }.collectLatestIn(coroutineScope) { (user, userDto, discoverActive) ->
                 Timber.d(
@@ -81,7 +84,8 @@ class NavDrawerService
                     throw ex
                 } catch (ex: Exception) {
                     Timber.e(ex, "Error updating nav drawer")
-                    showToast(context, "Error fetching user's views")
+                    serverRepository.reportFailure(ex)
+                    if (!ex.isServerUnreachable) showToast(context, "Error fetching user's views")
                 }
             }
 
@@ -192,12 +196,25 @@ class NavDrawerService
             userDto: ServerUserConfig,
             discoverActive: Boolean,
         ) {
+            if (state.value.allLibraries.isEmpty()) {
+                // Avrana: don't wait for the server, which may not even be reachable
+                savedStateStore.getLibraries(user.id)?.let { showLibraries(user, it, discoverActive) }
+            }
+            val libraries = getAllUserLibraries(user.id, userDto.tvAccess)
+            showLibraries(user, libraries, discoverActive)
+            savedStateStore.saveLibraries(user.id, libraries)
+        }
+
+        private suspend fun showLibraries(
+            user: JellyfinUser,
+            allLibraries: List<Library>,
+            discoverActive: Boolean,
+        ) {
             val builtins =
                 buildList {
                     add(NavDrawerItem.Favorites)
                     if (discoverActive) add(NavDrawerItem.Discover)
                 }
-            val allLibraries = getAllUserLibraries(user.id, userDto.tvAccess)
             val libraries =
                 allLibraries
                     .map {

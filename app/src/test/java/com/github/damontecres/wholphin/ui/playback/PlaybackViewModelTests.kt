@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.ui.playback
 
 import android.content.Context
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
@@ -44,6 +45,7 @@ import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
 import com.github.damontecres.wholphin.util.reset
+import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -382,6 +384,51 @@ class PlaybackViewModelTests {
             Assert.assertEquals(2, playlist.size)
             Assert.assertEquals(intro.id, playlist[0].id)
             Assert.assertEquals(intro2.id, playlist[1].id)
+        }
+
+    @Test
+    fun `A server that can't be reached shows an error that can be retried`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            coEvery { mockLibraryApi.getItem(movie.id) } throws java.net.ConnectException()
+
+            val viewModel = createViewModel(Destination.Playback(movie.id, 0L))
+            Assert.assertTrue(viewModel.state.value.loading is LoadingState.Error)
+
+            coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
+            viewModel.retryPlayback()
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(LoadingState.Success, viewModel.state.value.loading)
+            verify(exactly = 1) { mockPlayer.setMediaItem(any(), any<Long>()) }
+        }
+
+    @Test
+    fun `A lost connection resumes the same video instead of converting it`() =
+        runTest(testDispatcher) {
+            setupPreferences { cinemaMode = false }
+            coEvery { mockLibraryApi.getItem(movie.id) } returns successResponse(movie)
+            val viewModel = createViewModel(Destination.Playback(movie.id, 0L))
+            clearMocks(mockPlayer, answers = false)
+            val lost =
+                PlaybackException("lost", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+
+            repeat(4) {
+                viewModel.onPlayerError(lost)
+                testScheduler.advanceUntilIdle()
+            }
+            verify(exactly = 4) { mockPlayer.prepare() }
+            verify(exactly = 0) { mockPlayer.setMediaItem(any(), any<Long>()) }
+            Assert.assertEquals(LoadingState.Success, viewModel.state.value.loading)
+
+            // Then it gives up and says so
+            viewModel.onPlayerError(lost)
+            testScheduler.advanceUntilIdle()
+            Assert.assertTrue(viewModel.state.value.loading is LoadingState.Error)
+
+            viewModel.retryPlayback()
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(LoadingState.Success, viewModel.state.value.loading)
+            verify(exactly = 5) { mockPlayer.prepare() }
         }
 
     @Test

@@ -127,7 +127,7 @@ fun PlaybackPage(
     val state by viewModel.state.collectAsState()
     when (val st = state.loading) {
         is LoadingState.Error -> {
-            ErrorMessage(st, modifier)
+            ErrorMessage(st, modifier, onRetry = viewModel::retryPlayback)
         }
 
         LoadingState.Pending,

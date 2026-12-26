@@ -109,6 +109,7 @@ fun ItemCardImage(
     modifier: Modifier = Modifier,
     useFallbackText: Boolean = true,
     contentScale: ContentScale = ContentScale.Fit,
+    showLoading: Boolean = false,
     fallback: @Composable BoxScope.() -> Unit = {
         ItemCardImageFallback(
             name = name,
@@ -118,16 +119,23 @@ fun ItemCardImage(
     },
 ) {
     var imageError by remember(imageUrl) { mutableStateOf(false) }
+    var imageLoading by remember(imageUrl) { mutableStateOf(false) }
     Box(
         modifier = modifier,
     ) {
         if (!imageError && imageUrl.isNotNullOrBlank()) {
+            if (showLoading && imageLoading) {
+                LoadingPulse(Modifier.fillMaxSize())
+            }
             AsyncImage(
                 model = imageUrl,
                 contentDescription = name,
                 contentScale = contentScale,
                 alignment = Alignment.Center,
+                onLoading = { imageLoading = true },
+                onSuccess = { imageLoading = false },
                 onError = {
+                    imageLoading = false
                     logCoilError(imageUrl, it.result)
                     imageError = true
                 },

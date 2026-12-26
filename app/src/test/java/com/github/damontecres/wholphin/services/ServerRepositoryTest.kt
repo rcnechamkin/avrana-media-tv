@@ -19,6 +19,7 @@ import com.github.damontecres.wholphin.test.nonBlankString
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.successResponse
 import com.github.damontecres.wholphin.ui.toServerString
+import com.github.damontecres.wholphin.util.ServerConnection
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
 import com.github.damontecres.wholphin.util.reset
@@ -39,6 +40,8 @@ import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.Jellyfin
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.Response
+import org.jellyfin.sdk.api.client.exception.InvalidStatusException
+import org.jellyfin.sdk.api.client.exception.TimeoutException
 import org.jellyfin.sdk.api.client.extensions.systemApi
 import org.jellyfin.sdk.api.client.extensions.userApi
 import org.jellyfin.sdk.api.operations.SystemApi
@@ -91,6 +94,7 @@ class ServerRepositoryTest {
     @Before
     fun setup() {
         WholphinDispatchers.configure(testDispatcher)
+        every { mockContext.noBackupFilesDir } returns temporaryFolder.root
 
         every { mockApiClient.userApi } returns mockUserApi
         every { mockApiClient.systemApi } returns mockSystemApi
@@ -111,6 +115,7 @@ class ServerRepositoryTest {
         coEvery { mockJellyfinServerDao.addOrUpdateServer(server) } just Runs
         every { mockApiClient.clientInfo } returns ClientInfo("Wholphin test", "0.0.1")
         every { mockApiClient.deviceInfo } returns DeviceInfo("Wholphin test ID", "Wholphin test device")
+        every { mockApiClient.accessToken } returns "token"
         every { mockApiClient.update(any(), any(), any(), any()) } just Runs
         coEvery { mockMostRecentServerProvider.save(any()) } just Runs
         coEvery { mockMostRecentServerProvider.clear() } just Runs
@@ -131,6 +136,7 @@ class ServerRepositoryTest {
             mockApiClient,
             testDispatcher,
             mockMostRecentServerProvider,
+            SavedStateStore(mockContext),
         )
 
     private val serverId = UUID.randomUUID()
@@ -236,6 +242,106 @@ class ServerRepositoryTest {
             Assert.assertEquals(serverUserConfig, serverRepository.currentUserDto)
         }
 
+    private val openUser = user.copy(pin = null)
+
+    /** The user is the last one to have used the app */
+    private fun setUpLastUser(lastUser: JellyfinUser = openUser) {
+        every { mockMostRecentServerProvider.get() } returns
+            MostRecentServer.ServerAndUser(serverId, server.url, userId, "token")
+        every { mockJellyfinServerDao.getServer(serverId) } returns JellyfinServerUsers(server, listOf(lastUser))
+        every { mockJellyfinServerDao.addOrUpdateServer(any()) } just Runs
+        every { mockJellyfinServerDao.addOrUpdateUser(any()) } returns lastUser
+    }
+
+    @Test
+    fun `a known user is signed in without asking the server`() =
+        runTest(testDispatcher) {
+            setUpLastUser()
+            create().restoreLastSession()
+
+            coEvery { mockUserApi.getCurrentUser() } throws TimeoutException("down")
+            val repository = create()
+            assertEquals(RestoredSession.Success(CurrentUser(server, openUser)), repository.restoreLastSession())
+            coVerify(exactly = 1) { mockUserApi.getCurrentUser() }
+            assertEquals(serverUserConfig, repository.currentUserDto)
+            assertEquals(ServerConnection.UNCONFIRMED, repository.connection.value)
+
+            // The user stays signed in while the server is down
+            Assert.assertNull(repository.checkSession())
+            assertEquals(ServerConnection.OFFLINE, repository.connection.value)
+            assertEquals(openUser, repository.currentUser)
+            assertEquals(0, repository.reconnects.value)
+
+            coEvery { mockUserApi.getCurrentUser() } returns successResponse(userDto)
+            Assert.assertNull(repository.checkSession())
+            assertEquals(ServerConnection.CONNECTED, repository.connection.value)
+            assertEquals(1, repository.reconnects.value)
+        }
+
+    @Test
+    fun `a user the server refuses has to sign in again`() =
+        runTest(testDispatcher) {
+            setUpLastUser()
+            create().restoreLastSession()
+
+            coEvery { mockUserApi.getCurrentUser() } throws InvalidStatusException(401)
+            val repository = create()
+            repository.restoreLastSession()
+            assertEquals(server, repository.checkSession())
+            Assert.assertNull(repository.currentUser)
+            coVerify { mockMostRecentServerProvider.clearUser() }
+        }
+
+    @Test
+    fun `without anything saved the user is still signed in when the server is down`() =
+        runTest(testDispatcher) {
+            setUpLastUser()
+            coEvery { mockUserApi.getCurrentUser() } throws TimeoutException("down")
+            val repository = create()
+            assertTrue(repository.restoreLastSession() is RestoredSession.Success)
+            assertEquals(ServerConnection.OFFLINE, repository.connection.value)
+        }
+
+    @Test
+    fun `signing in someone else doesn't affect the current user`() =
+        runTest(testDispatcher) {
+            setUpLastUser()
+            create().restoreLastSession()
+            val repository = create()
+            repository.restoreLastSession()
+
+            // The answer to a check made with the other user's token says nothing about this one
+            every { mockApiClient.accessToken } returns "other token"
+            coEvery { mockUserApi.getCurrentUser() } throws InvalidStatusException(401)
+            Assert.assertNull(repository.checkSession())
+            assertEquals(openUser, repository.currentUser)
+
+            val other = openUser.copy(rowId = 2, id = UUID.randomUUID(), accessToken = "other token")
+            Assert.assertTrue(runCatching { repository.changeUser(server, other) }.exceptionOrNull() is InvalidStatusException)
+            assertEquals(openUser, repository.currentUser)
+            io.mockk.verifyOrder {
+                mockApiClient.update(server.url, "other token", any(), any())
+                mockApiClient.update(server.url, "token", any(), any())
+            }
+
+            every { mockApiClient.accessToken } returns "token"
+            coEvery { mockUserApi.getCurrentUser() } returns successResponse(userDto.copy(id = other.id))
+            repository.checkSession()
+            assertEquals(serverUserConfig, repository.currentUserDto)
+        }
+
+    @Test
+    fun `a protected user is not signed in from what is saved`() =
+        runTest(testDispatcher) {
+            setUpLastUser()
+            create().restoreLastSession()
+
+            setUpLastUser(user)
+            val repository = create()
+            assertEquals(RestoredSession.ServerOnly(server), repository.restoreLastSession())
+            Assert.assertNull(repository.currentUser)
+        }
+
     @Test
     fun `Test remove user`() =
         runTest {
@@ -301,6 +407,7 @@ class ServerRepositoryTest {
             setUpCurrentUser(serverRepository, currentUser = user)
 
             val toRemove = JellyfinServer(UUID.randomUUID(), null, "http://jellyfin.local", null)
+            every { mockJellyfinServerDao.getServer(toRemove.id) } returns null
             serverRepository.removeServer(toRemove)
 
             Assert.assertEquals(server, serverRepository.currentServer)
