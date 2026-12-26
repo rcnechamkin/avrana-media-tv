@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.services
 
 import com.github.damontecres.wholphin.api.seerr.RequestApi
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.ui.HomeItemFields
 import com.github.damontecres.wholphin.ui.SlimItemFields
@@ -44,6 +45,7 @@ class AvranaRailsService
         private val seerrService: SeerrService,
         private val seerrServerRepository: SeerrServerRepository,
         private val latestNextUpService: LatestNextUpService,
+        private val serverRepository: ServerRepository,
     ) {
         private val fields = HomeItemFields + listOf(ItemFields.DATE_CREATED)
 
@@ -56,7 +58,10 @@ class AvranaRailsService
             limit: Int,
         ): List<BaseItem> {
             // The Seerr sign-in runs at app start alongside the home page; give it a moment.
-            if (!awaitSeerrSignIn(seerrServerRepository.connection, 10_000)) return emptyList()
+            // It only begins after the plugin check, so a slow check must not use up that time.
+            val connection = seerrServerRepository.connection
+            if (!connection.value.signInSettled) serverRepository.awaitServerPluginInstalled()
+            if (!awaitSeerrSignIn(connection, 10_000)) return emptyList()
             val seerrUserId =
                 withTimeoutOrNull(5_000) { seerrServerRepository.currentUserId.filterNotNull().first() }
                     ?: return emptyList()
