@@ -35,6 +35,9 @@ data class PlaybackState(
                 playlist.items.size,
             )
 
+    /** The item being played, or while switching, the one about to be */
+    val currentPlaylistItem: PlaylistItem? get() = playlist.items.getOrNull(playlistIndex)
+
     fun nextItem(): PlaylistItem? = playlist.items.getOrNull(playlistIndex + 1)
 }
 

@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.ui.playback
 
 import android.content.Context
+import android.widget.Toast
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -50,9 +51,12 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkStatic
 import io.mockk.slot
+import io.mockk.unmockkStatic
 import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -74,6 +78,7 @@ import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaSegmentDtoQueryResult
 import org.jellyfin.sdk.model.api.MediaSegmentType
 import org.jellyfin.sdk.model.api.MediaStreamType
+import org.jellyfin.sdk.model.api.PlaybackErrorCode
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
 import org.jellyfin.sdk.model.extensions.inWholeTicks
 import org.jellyfin.sdk.model.extensions.ticks
@@ -179,6 +184,10 @@ class PlaybackViewModelTests {
     fun setUp() {
         WholphinDispatchers.configure(testDispatcher)
 
+        // Needs a real context
+        mockkStatic(Toast::class)
+        every { Toast.makeText(any(), any<CharSequence>(), any()) } returns mockk(relaxed = true)
+
         every { mockApi.libraryApi } returns mockLibraryApi
         every { mockApi.mediaInfoApi } returns mockMediaInfoApi
         every { mockApi.videoApi } returns mockVideosApi
@@ -251,6 +260,7 @@ class PlaybackViewModelTests {
     @After
     fun tearDown() {
         WholphinDispatchers.reset()
+        unmockkStatic(Toast::class)
     }
 
     // Test data
@@ -582,9 +592,283 @@ class PlaybackViewModelTests {
 
             viewModel.state.value.also { state ->
                 Assert.assertNull(state.nextUp)
-                Assert.assertTrue(state.hasNext)
+                Assert.assertEquals(1, state.playlistIndex)
             }
+            Assert.assertEquals(listOf(movie.id, movie2.id), playedItems())
             verify(exactly = 0) { mockNavigationManager.goBack() }
+        }
+
+    @Test
+    fun `Show next up never with automatic play stops when nobody is watching`() =
+        runTest(testDispatcher) {
+            val viewModel =
+                createPlaylistViewModel {
+                    showNextUpWhen = ShowNextUpWhen.NEXT_UP_NEVER
+                    autoPlayNext = true
+                    passOutProtectionMs = 1000
+                    controllerTimeoutMs = 5000
+                }
+            var now = 0L
+            viewModel.monotonicClock = { now }
+            viewModel.reportInteraction()
+            viewModel.controllerViewState.hideControls()
+            now = 1000
+
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceTimeBy(100.milliseconds)
+
+            Assert.assertEquals(0, viewModel.state.value.playlistIndex)
+            Assert.assertTrue(viewModel.controllerViewState.controlsVisible)
+            verify(exactly = 0) { mockNavigationManager.goBack() }
+        }
+
+    @Test
+    fun `Pass out protection follows the monotonic clock`() =
+        runTest(testDispatcher) {
+            val viewModel =
+                createPlaylistViewModel {
+                    autoPlayNext = true
+                    passOutProtectionMs = 60_000
+                }
+            var now = 5_000_000L
+            viewModel.monotonicClock = { now }
+            viewModel.reportInteraction()
+            Assert.assertTrue(viewModel.shouldAutoPlayNextUp())
+            now += 59_999
+            Assert.assertTrue(viewModel.shouldAutoPlayNextUp())
+            now += 1
+            Assert.assertFalse(viewModel.shouldAutoPlayNextUp())
+            viewModel.reportInteraction()
+            Assert.assertTrue(viewModel.shouldAutoPlayNextUp())
+        }
+
+    private suspend fun TestScope.createPlaylistViewModel(
+        block: PlaybackPreferences.Builder.() -> Unit = {
+            showNextUpWhen = ShowNextUpWhen.END_OF_PLAYBACK
+            autoPlayNext = true
+        },
+    ): PlaybackViewModel {
+        setupForPlaylist()
+        setupPreferences(block)
+        return createViewModel(Destination.PlaybackList(playlist.id))
+    }
+
+    /** What was given to the player, in order */
+    private fun playedItems(): List<UUID> {
+        val mediaItems = mutableListOf<MediaItem>()
+        verify { mockPlayer.setMediaItem(capture(mediaItems), any<Long>()) }
+        return mediaItems.map { UUID.fromString(it.mediaId) }
+    }
+
+    private val playbackInfo =
+        PlaybackInfoResponse(mediaSources = listOf(mediaSource), playSessionId = playSessionId)
+
+    private fun setPlaybackInfo(
+        item: BaseItemDto,
+        response: PlaybackInfoResponse,
+    ) {
+        coEvery { mockMediaInfoApi.getPostedPlaybackInfo(item.id, any()) } returns successResponse(response)
+    }
+
+    /** Keeps an item loading until the returned job is completed */
+    private fun holdLoading(item: BaseItemDto): CompletableDeferred<Unit> {
+        val loaded = CompletableDeferred<Unit>()
+        coEvery { mockMediaInfoApi.getPostedPlaybackInfo(item.id, any()) } coAnswers {
+            loaded.await()
+            successResponse(playbackInfo)
+        }
+        return loaded
+    }
+
+    @Test
+    fun `Advancing twice from the same finished item moves one item`() =
+        runTest(testDispatcher) {
+            val viewModel = createPlaylistViewModel()
+
+            viewModel.autoAdvance(movie.id)
+            viewModel.autoAdvance(movie.id)
+            testScheduler.advanceUntilIdle()
+            // Also once the switch is over
+            viewModel.autoAdvance(movie.id)
+            testScheduler.advanceUntilIdle()
+
+            Assert.assertEquals(1, viewModel.state.value.playlistIndex)
+            Assert.assertEquals(listOf(movie.id, movie2.id), playedItems())
+
+            viewModel.autoAdvance(movie2.id)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(movie.id, movie2.id, movie3.id), playedItems())
+        }
+
+    @Test
+    fun `The old video ending while the next one loads is ignored`() =
+        runTest(testDispatcher) {
+            val viewModel = createPlaylistViewModel()
+            val loaded = holdLoading(movie2)
+
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(1, viewModel.state.value.playlistIndex)
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            viewModel.autoAdvance(movie2.id)
+            testScheduler.advanceUntilIdle()
+            Assert.assertNull(viewModel.state.value.nextUp)
+
+            loaded.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            Assert.assertNull(viewModel.state.value.nextUp)
+            Assert.assertEquals(1, viewModel.state.value.playlistIndex)
+            Assert.assertEquals(listOf(movie.id, movie2.id), playedItems())
+
+            // The end of the new one counts
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(movie3, viewModel.state.value.nextUp?.data)
+        }
+
+    @Test
+    fun `The old video ending just before switching starts is ignored`() =
+        runTest(testDispatcher) {
+            val viewModel = createPlaylistViewModel()
+
+            viewModel.playNextUp()
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+
+            Assert.assertNull(viewModel.state.value.nextUp)
+            Assert.assertEquals(listOf(movie.id, movie2.id), playedItems())
+        }
+
+    /** Advancing to the second item shows an error without starting the old video again, and later advances still work */
+    private suspend fun TestScope.checkFailedAdvance(response: PlaybackInfoResponse) {
+        val viewModel = createPlaylistViewModel()
+        setPlaybackInfo(movie2, response)
+        clearMocks(mockPlayer, answers = false)
+
+        viewModel.autoAdvance(movie.id)
+        testScheduler.advanceUntilIdle()
+        Assert.assertTrue(viewModel.state.value.loading is LoadingState.Error)
+        Assert.assertEquals(1, viewModel.state.value.playlistIndex)
+        verify(exactly = 0) { mockPlayer.prepare() }
+        verify(exactly = 0) { mockPlayer.play() }
+        verify(exactly = 1) { mockPlayer.pause() }
+
+        // Trying again is a switch like any other
+        val loaded = holdLoading(movie2)
+        viewModel.retryPlayback()
+        testScheduler.advanceUntilIdle()
+        viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+        testScheduler.advanceUntilIdle()
+        Assert.assertNull(viewModel.state.value.nextUp)
+        loaded.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        Assert.assertEquals(LoadingState.Success, viewModel.state.value.loading)
+
+        viewModel.autoAdvance(movie2.id)
+        testScheduler.advanceUntilIdle()
+        Assert.assertEquals(listOf(movie2.id, movie3.id), playedItems())
+    }
+
+    @Test
+    fun `Can advance after a playback info error`() =
+        runTest(testDispatcher) {
+            checkFailedAdvance(playbackInfo.copy(errorCode = PlaybackErrorCode.NO_COMPATIBLE_STREAM))
+        }
+
+    @Test
+    fun `Can advance after getting no source`() =
+        runTest(testDispatcher) {
+            checkFailedAdvance(playbackInfo.copy(mediaSources = emptyList()))
+        }
+
+    @Test
+    fun `Can advance after getting no URL`() =
+        runTest(testDispatcher) {
+            val noUrl =
+                mediaSource.copy(
+                    supportsDirectPlay = false,
+                    supportsDirectStream = false,
+                    transcodingUrl = null,
+                )
+            checkFailedAdvance(playbackInfo.copy(mediaSources = listOf(noUrl)))
+        }
+
+    @Test
+    fun `Can advance after an error without trying again`() =
+        runTest(testDispatcher) {
+            val viewModel = createPlaylistViewModel()
+            setPlaybackInfo(movie2, playbackInfo.copy(errorCode = PlaybackErrorCode.NOT_ALLOWED))
+
+            viewModel.autoAdvance(movie.id)
+            testScheduler.advanceUntilIdle()
+            viewModel.autoAdvance(movie2.id)
+            testScheduler.advanceUntilIdle()
+
+            Assert.assertEquals(LoadingState.Success, viewModel.state.value.loading)
+            Assert.assertEquals(listOf(movie.id, movie3.id), playedItems())
+        }
+
+    @Test
+    fun `Advancing skips an item without media and can go on`() =
+        runTest(testDispatcher) {
+            val viewModel = createPlaylistViewModel()
+            coEvery { mockStreamChoiceService.chooseSource(movie2, any()) } returns null
+
+            viewModel.autoAdvance(movie.id)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(2, viewModel.state.value.playlistIndex)
+            Assert.assertEquals(listOf(movie.id, movie3.id), playedItems())
+
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            verify(exactly = 1) { mockNavigationManager.goBack() }
+        }
+
+    @Test
+    fun `Goes back when only items without media are left`() =
+        runTest(testDispatcher) {
+            val viewModel = createPlaylistViewModel()
+            coEvery { mockStreamChoiceService.chooseSource(movie2, any()) } returns null
+            coEvery { mockStreamChoiceService.chooseSource(movie3, any()) } returns null
+            every { mockPlayer.playbackState } returns Player.STATE_ENDED
+
+            viewModel.autoAdvance(movie.id)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(movie.id), playedItems())
+            verify(exactly = 1) { mockNavigationManager.goBack() }
+        }
+
+    @Test
+    fun `A cancelled switch leaves the newer one in charge`() =
+        runTest(testDispatcher) {
+            val viewModel = createPlaylistViewModel()
+            holdLoading(movie2)
+            val loaded = holdLoading(movie3)
+
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            viewModel.playPrevious()
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(movie.id, movie.id), playedItems())
+
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            // Loading the second item was cancelled, but the third is still loading
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            verify(exactly = 0) { mockNavigationManager.goBack() }
+            loaded.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(movie.id, movie.id, movie3.id), playedItems())
+
+            setPlaybackInfo(movie2, playbackInfo)
+            viewModel.playPrevious()
+            testScheduler.advanceUntilIdle()
+            viewModel.autoAdvance(movie2.id)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(movie.id, movie.id, movie3.id, movie2.id, movie3.id), playedItems())
         }
 
     @Test

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, sign, check and publish the version in avrana/VERSION. Installed apps offer it the next time they open.
+# Test, build, sign, check and publish the version in avrana/VERSION. Installed apps offer it the next time they open.
 # Run it on the machine that has the signing key, from a clean checkout of a pushed commit.
 #
 #   avrana/release.sh KEYSTORE.jks PASSWORD_FILE
@@ -34,9 +34,13 @@ latest="${published#avrana-v}"
 
 out=app/build/outputs/apk/avrana/release
 rm -rf "$out"
-ORG_GRADLE_PROJECT_WholphinExtensionsUsername="$(gh api user --jq .login)" \
-    ORG_GRADLE_PROJECT_WholphinExtensionsPassword="$(gh auth token)" \
-    ./gradlew :app:assembleAvranaRelease
+gradle() {
+    ORG_GRADLE_PROJECT_WholphinExtensionsUsername="$(gh api user --jq .login)" \
+        ORG_GRADLE_PROJECT_WholphinExtensionsPassword="$(gh auth token)" \
+        ./gradlew "$@"
+}
+gradle :app:testAvranaDebugUnitTest || die "the tests did not pass"
+gradle :app:assembleAvranaRelease
 
 dist="build/avrana-release/$version"
 rm -rf "$dist"

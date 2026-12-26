@@ -18,6 +18,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.test.core.app.ApplicationProvider
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.ScreensaverState
 import com.github.damontecres.wholphin.services.SetupDestination
@@ -128,6 +129,20 @@ class BasicUiTests {
         WholphinDispatchers.reset()
     }
 
+    /** With a preset server the dialog is already open, otherwise it has to be opened with the button */
+    @OptIn(ExperimentalTestApi::class)
+    private fun openAddServer() {
+        composeTestRule.onNodeWithText("Add Server").assertIsDisplayed()
+        if (BuildConfig.PRESET_SERVER_URL.isNotBlank()) return
+        composeTestRule.onNodeWithTag("add_server").performKeyInput {
+            pressKey(Key.DirectionDown) // TODO fix focus
+        }
+        composeTestRule
+            .onNodeWithTag("add_server")
+            .assertIsFocused()
+            .performClickEnter()
+    }
+
     /**
      * Tests successfully entering and submitting a server URL
      */
@@ -166,17 +181,11 @@ class BasicUiTests {
 
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
-        composeTestRule.onNodeWithText("Add Server").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("add_server").performKeyInput {
-            pressKey(Key.DirectionDown) // TODO fix focus
-        }
-        composeTestRule
-            .onNodeWithTag("add_server")
-            .assertIsFocused()
-            .performClickEnter()
+        openAddServer()
 
         composeTestRule.onNodeWithText("Discovered Servers").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Enter server address").performClickEnter()
+        // The first server found has the focus if there is one
+        composeTestRule.onNodeWithText("Enter server address").requestFocus().performClickEnter()
         composeTestRule.onNodeWithText("Enter Server IP or URL").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("server_url_text").performTextInput("localhost")
@@ -235,17 +244,11 @@ class BasicUiTests {
 
         TestModule.testDispatcher.scheduler.advanceUntilIdle()
 
-        composeTestRule.onNodeWithText("Add Server").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("add_server").performKeyInput {
-            pressKey(Key.DirectionDown) // TODO fix focus
-        }
-        composeTestRule
-            .onNodeWithTag("add_server")
-            .assertIsFocused()
-            .performClickEnter()
+        openAddServer()
 
         composeTestRule.onNodeWithText("Discovered Servers").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Enter server address").performClickEnter()
+        // The first server found has the focus if there is one
+        composeTestRule.onNodeWithText("Enter server address").requestFocus().performClickEnter()
         composeTestRule.onNodeWithText("Enter Server IP or URL").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("server_url_text").performTextInput("localhost")

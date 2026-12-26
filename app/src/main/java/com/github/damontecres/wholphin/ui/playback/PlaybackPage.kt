@@ -47,7 +47,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -183,9 +186,9 @@ fun PlaybackPageContent(
         )
     }
     var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
-    LaunchedEffect(playbackSpeed) { player.setPlaybackSpeed(playbackSpeed) }
+    LaunchedEffect(player, playbackSpeed) { player.setPlaybackSpeed(playbackSpeed) }
 
-    LaunchedEffect(state.currentPlayback?.subtitleDelay) {
+    LaunchedEffect(player, state.currentPlayback?.subtitleDelay) {
         (player as? MpvPlayer)?.subtitleDelay =
             state.currentPlayback?.subtitleDelay ?: Duration.ZERO
     }
@@ -245,7 +248,8 @@ fun PlaybackPageContent(
         seekBarState.onValueChange(skipPosition)
     }
     val keyHandler =
-        remember(preferences) {
+        // The player can be replaced when the next item needs a different one
+        remember(preferences, player) {
             PlaybackKeyHandler(
                 player = player,
                 controlsEnabled = state.nextUp == null,
@@ -275,6 +279,7 @@ fun PlaybackPageContent(
         }
 
     val onPlaybackActionClick: (PlaybackAction) -> Unit = {
+        viewModel.reportInteraction()
         when (it) {
             is PlaybackAction.PlaybackSpeed -> {
                 playbackSpeed = it.value
@@ -338,7 +343,12 @@ fun PlaybackPageContent(
 
     Box(
         modifier
-            .background(if (state.nextUp == null) Color.Black else MaterialTheme.colorScheme.background),
+            .background(if (state.nextUp == null) Color.Black else MaterialTheme.colorScheme.background)
+            .onPreviewKeyEvent {
+                // Focused buttons handle their own keys, so the key handler below doesn't see those
+                if (it.type == KeyEventType.KeyUp) viewModel.reportInteraction()
+                false
+            },
     ) {
         val playerSize by animateFloatAsState(if (state.nextUp == null) 1f else .6f)
         Box(
@@ -487,7 +497,10 @@ fun PlaybackPageContent(
                 seekBack = preferences.appPreferences.playbackPreferences.skipBackMs.milliseconds,
                 skipBackOnResume = preferences.appPreferences.playbackPreferences.skipBackOnResume,
                 onPlaybackActionClick = onPlaybackActionClick,
-                onClickPlaybackDialogType = { playbackDialog = it },
+                onClickPlaybackDialogType = {
+                    viewModel.reportInteraction()
+                    playbackDialog = it
+                },
                 onSeekBarChange = seekBarState::onValueChange,
                 showDebugInfo = showDebugInfo,
                 currentPlayback = state.currentPlayback,
@@ -495,7 +508,10 @@ fun PlaybackPageContent(
                 trickplayInfo = state.currentMediaInfo.trickPlayInfo,
                 trickplayUrlFor = viewModel::getTrickplayUrl,
                 queue = remember(state.playlistIndex, state.playlist) { state.upcomingItems },
-                onClickPlaylist = viewModel::playItemInPlaylist,
+                onClickPlaylist = {
+                    viewModel.reportInteraction()
+                    viewModel.playItemInPlaylist(it)
+                },
                 currentSegment = state.currentSegment?.segment,
                 showClock = preferences.appPreferences.interfacePreferences.showClock,
                 analyticsState = state.analyticsState,
@@ -620,6 +636,7 @@ fun PlaybackPageContent(
                 SkipSegmentButton(
                     type = segment.segment.type,
                     onClick = {
+                        viewModel.reportInteraction()
                         viewModel.updateSegment(segment.segment.id, false)
                     },
                     modifier = Modifier.focusRequester(focusRequester),
@@ -644,6 +661,9 @@ fun PlaybackPageContent(
                     .align(Alignment.BottomCenter),
         ) {
             state.nextUp?.let {
+                // Finishing the countdown and clicking the card can both ask to move on from this item
+                val fromItemId = remember { state.currentPlaylistItem?.id }
+                val playNext = { fromItemId?.let(viewModel::autoAdvance) }
                 var autoPlayEnabled by remember { mutableStateOf(viewModel.shouldAutoPlayNextUp()) }
                 var timeLeft by remember {
                     mutableLongStateOf(
@@ -657,14 +677,14 @@ fun PlaybackPageContent(
                 if (autoPlayEnabled) {
                     LaunchedEffect(Unit) {
                         if (timeLeft == 0L) {
-                            viewModel.playNextUp()
+                            playNext()
                         } else {
                             while (timeLeft > 0) {
                                 delay(1.seconds)
                                 timeLeft--
                             }
                             if (timeLeft == 0L && autoPlayEnabled) {
-                                viewModel.playNextUp()
+                                playNext()
                             }
                         }
                     }
@@ -681,7 +701,7 @@ fun PlaybackPageContent(
                     onClick = {
                         viewModel.reportInteraction()
                         controllerViewState.hideControls()
-                        viewModel.playNextUp()
+                        playNext()
                     },
                     timeLeft = if (autoPlayEnabled) timeLeft.seconds else null,
                     runtime = it.data.runTimeTicks?.ticks,
@@ -759,6 +779,7 @@ fun PlaybackPageContent(
                     maxBitrate = state.maxBitrate,
                 ),
             onDismissRequest = {
+                viewModel.reportInteraction()
                 playbackDialog =
                     when (type) {
                         // Go back to settings dialog
@@ -776,6 +797,7 @@ fun PlaybackPageContent(
                 controllerViewState.pulseControls(Long.MAX_VALUE)
             },
             onClickPlaybackDialogType = {
+                viewModel.reportInteraction()
                 if (it == PlaybackDialogType.SUBTITLE_DELAY) {
                     // Hide controls so subtitles are fully visible
                     controllerViewState.hideControls()
@@ -783,7 +805,10 @@ fun PlaybackPageContent(
                 playbackDialog = it
             },
             onPlaybackActionClick = onPlaybackActionClick,
-            onChangeSubtitleDelay = { viewModel.updateSubtitleDelay(it) },
+            onChangeSubtitleDelay = {
+                viewModel.reportInteraction()
+                viewModel.updateSubtitleDelay(it)
+            },
             enableSubtitleDelay = player is MpvPlayer,
             enableVideoScale = player !is MpvPlayer,
         )

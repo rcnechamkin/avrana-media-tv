@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.test
 
+import com.github.damontecres.wholphin.services.UpdateChecker
 import com.github.damontecres.wholphin.services.getDownloadUrl
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -22,7 +23,12 @@ class TestUpdateChecker {
     private fun read(filename: String): JsonObject {
         val resource = javaClass.classLoader?.getResource(filename)
         Assert.assertNotNull(resource)
-        val fileContents = Paths.get(resource!!.toURI()).readText()
+        // These are upstream's releases, so name the files the way this flavor's releases do
+        val fileContents =
+            Paths
+                .get(resource!!.toURI())
+                .readText()
+                .replace(Regex("\"name\": *\"Wholphin(?=[-.])"), "\"name\": \"${UpdateChecker.ASSET_NAME}")
         return Json.parseToJsonElement(fileContents).jsonObject
     }
 
