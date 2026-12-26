@@ -12,6 +12,8 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.Locale
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Whether to tell the user about an available update, given the time since they were last told
@@ -22,6 +24,17 @@ fun shouldNotifyUpdate(
     timeSinceLast: Duration,
     threshold: Duration,
 ): Boolean = timeSinceLast.isNegative() || timeSinceLast > threshold
+
+/**
+ * Whether to ask for the latest release again, given when that last succeeded (both in epoch milliseconds)
+ *
+ * If the device clock was moved back since then, that time can't be trusted.
+ */
+fun shouldFetch(
+    now: Long,
+    lastFetched: Long,
+    minInterval: Duration = 6.hours,
+): Boolean = now < lastFetched || (now - lastFetched).milliseconds >= minInterval
 
 /**
  * Whether an https download was redirected to a server without https

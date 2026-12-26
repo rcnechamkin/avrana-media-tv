@@ -47,6 +47,21 @@ class UpdateRulesTest {
     }
 
     @Test
+    fun `Fetch again after the interval`() {
+        val now = 1_000_000_000_000L
+        Assert.assertTrue(shouldFetch(now, 0))
+        Assert.assertFalse(shouldFetch(now, now))
+        Assert.assertFalse(shouldFetch(now, now - 6.hours.inWholeMilliseconds + 1))
+        Assert.assertTrue(shouldFetch(now, now - 6.hours.inWholeMilliseconds))
+        Assert.assertFalse(shouldFetch(now, now - 6.hours.inWholeMilliseconds, minInterval = 7.hours))
+    }
+
+    @Test
+    fun `Fetch if the clock was moved back`() {
+        Assert.assertTrue(shouldFetch(now = 1_000, lastFetched = 1_001))
+    }
+
+    @Test
     fun `Only https to http is a downgrade`() {
         Assert.assertTrue(isTransportDowngrade(requestedHttps = true, servedHttps = false))
         Assert.assertFalse(isTransportDowngrade(requestedHttps = true, servedHttps = true))

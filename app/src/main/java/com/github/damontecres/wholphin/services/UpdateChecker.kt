@@ -24,6 +24,7 @@ import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.Version
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
@@ -46,6 +47,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Checks if an app update is available
@@ -83,6 +85,8 @@ class UpdateChecker
 
             private val NOTE_REGEX = Regex("<!-- app-note:(.+) -->")
 
+            private val START_DELAY = 5.seconds
+
             val ACTIVE = BuildConfig.UPDATING_ENABLED
         }
 
@@ -90,9 +94,20 @@ class UpdateChecker
         val updatePrompt = kotlinx.coroutines.flow.MutableStateFlow<Release?>(null)
 
         /**
+         * The automatic check, which first leaves the start of the app some time for itself
+         */
+        suspend fun checkAfterStart(updateUrl: String) {
+            delay(START_DELAY)
+            maybeShowUpdateToast(updateUrl)
+        }
+
+        /**
          * If the app hasn't recently checked, check for any updates and if there is one, show a toast message
          *
-         * This is safe to call many times because it will only show the toast at most once every 12 hours
+         * This is safe to call many times because it will only show the toast at most once every 12 hours and
+         * only ask for the latest release again after a while, see [shouldFetch]
+         *
+         * @param showNegativeToast the user asked for this check, so always do it and also tell if there is no update
          */
         suspend fun maybeShowUpdateToast(
             updateUrl: String,
@@ -100,6 +115,11 @@ class UpdateChecker
         ) {
             val pref = PreferenceManager.getDefaultSharedPreferences(context)
             val now = Date()
+            val lastFetchedKey = context.getString(R.string.pref_key_update_last_fetched)
+            if (!showNegativeToast && !shouldFetch(now.time, pref.getLong(lastFetchedKey, 0))) {
+                Timber.v("Skipping update check, the last one was recent")
+                return
+            }
             val lastUpdateCheckThreshold =
                 pref
                     .getLong(context.getString(R.string.pref_key_update_last_check_threshold), 12)
@@ -113,6 +133,10 @@ class UpdateChecker
             Timber.v("Last successful update check was $timeSince ago")
             val installedVersion = getInstalledVersion()
             val latestRelease = getLatestRelease(updateUrl)
+            if (latestRelease?.downloadUrl != null) {
+                // Otherwise it failed or the release's files are still being uploaded, so ask again soon
+                pref.edit { putLong(lastFetchedKey, now.time) }
+            }
             if (latestRelease != null && latestRelease.version.isGreaterThan(installedVersion)) {
                 Timber.v("Update available $installedVersion => ${latestRelease.version}")
                 if (latestRelease.downloadUrl == null) {

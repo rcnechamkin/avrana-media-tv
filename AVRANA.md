@@ -39,6 +39,10 @@ All branding is a product flavor with its own source set, so upstream files are 
 - Measurements, in the log at INFO and without titles, ids or addresses (`util/StartTiming.kt`): "Session timing",
   "Home timing", "Playback timing" and "First frame after" (ExoPlayer only). Android's own "Fully drawn" is reported when
   the home page first shows a row.
+- Artwork for the TV launcher (`ImageProvider`, which any app can call) is only loaded from `/Items/{id}/Images/` on a server
+  saved on the device (`ImageProviderRules.kt`).
+- The automatic update check starts 5 seconds after the app does and asks GitHub at most every 6 hours (`shouldFetch`);
+  the 12 hours between prompts are separate.
 - `avrana/`: the asset generator and the APK signing script; this file.
 
 Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the

@@ -76,6 +76,9 @@ interface JellyfinServerDao {
     @Query("SELECT * FROM servers")
     fun getServers(): List<JellyfinServerUsers>
 
+    @Query("SELECT url FROM servers")
+    fun getServerUrls(): List<String>
+
     @Transaction
     @Query("SELECT * FROM servers WHERE id = :serverId")
     fun getServer(serverId: UUID): JellyfinServerUsers?

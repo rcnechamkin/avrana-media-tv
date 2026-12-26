@@ -158,6 +158,7 @@ class MainActivity : AppCompatActivity() {
 
     private var signInAuto = true
     private var playerBackend: PlayerBackend? = null
+    private var updateCheckJob: Job? = null
 
     private val json =
         Json {
@@ -367,6 +368,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         super.onStop()
         Timber.d("onStop")
+        updateCheckJob?.cancel()
         screensaverService.stop(true)
         viewModel.appStop()
         tvProviderSchedulerService.launchOneTimeRefresh()
@@ -381,21 +383,23 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         Timber.d("onStart")
 
-        lifecycleScope.launchDefault {
-            val appPreferences = userPreferencesDataStore.data.first()
-            if (UpdateChecker.ACTIVE && appPreferences.autoCheckForUpdates) {
-                try {
-                    updateChecker.maybeShowUpdateToast(
-                        appPreferences.updateUrl,
-                    )
-                } catch (ex: Exception) {
-                    Timber.w(
-                        ex,
-                        "Exception during update check",
-                    )
+        updateCheckJob?.cancel()
+        updateCheckJob =
+            lifecycleScope.launchDefault {
+                val appPreferences = userPreferencesDataStore.data.first()
+                if (UpdateChecker.ACTIVE && appPreferences.autoCheckForUpdates) {
+                    try {
+                        updateChecker.checkAfterStart(appPreferences.updateUrl)
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.w(
+                            ex,
+                            "Exception during update check",
+                        )
+                    }
                 }
             }
-        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
