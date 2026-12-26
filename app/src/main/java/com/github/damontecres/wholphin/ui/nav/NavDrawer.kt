@@ -139,6 +139,13 @@ class NavDrawerViewModel
                     )
                 }
 
+                NavDrawerItem.PickForMe -> {
+                    setIndex(index)
+                    navigationManager.navigateToFromDrawer(
+                        Destination.PickForMe,
+                    )
+                }
+
                 is ServerNavDrawerItem -> {
                     setIndex(index)
                     navigationManager.navigateToFromDrawer(item.destination)
@@ -170,6 +177,7 @@ class NavDrawerViewModel
                             is ServerNavDrawerItem -> it.destination
                             is NavDrawerItem.Favorites -> Destination.Favorites
                             is NavDrawerItem.Discover -> Destination.Discover
+                            is NavDrawerItem.PickForMe -> Destination.PickForMe
                             else -> null
                         }
                     }
@@ -243,6 +251,13 @@ sealed interface NavDrawerItem {
             get() = "a_discover"
 
         override fun name(context: Context): String = context.getString(R.string.discover)
+    }
+
+    object PickForMe : NavDrawerItem {
+        override val id: String
+            get() = "a_pick"
+
+        override fun name(context: Context): String = context.getString(R.string.avrana_pick)
     }
 }
 
@@ -674,6 +689,10 @@ fun NavigationDrawerScope.NavItem(
 
                 NavDrawerItem.Discover -> {
                     R.string.fa_compass
+                }
+
+                NavDrawerItem.PickForMe -> {
+                    R.string.fa_dice
                 }
 
                 is ServerNavDrawerItem -> {

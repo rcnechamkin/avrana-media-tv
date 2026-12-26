@@ -306,7 +306,8 @@ class NavDrawerService
                             type = it.collectionType,
                         )
                     }
-            val allItems = builtins + libraries
+            // Last, so nothing else moves
+            val allItems = builtins + libraries + NavDrawerItem.PickForMe
 
             val navDrawerPins =
                 withContext(WholphinDispatchers.IO) {

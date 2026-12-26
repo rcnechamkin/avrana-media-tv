@@ -5,7 +5,10 @@ import com.github.damontecres.wholphin.data.ServerPreferencesDao
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinServer
 import com.github.damontecres.wholphin.data.model.JellyfinUser
+import com.github.damontecres.wholphin.data.model.NavDrawerPinnedItem
+import com.github.damontecres.wholphin.data.model.NavPinType
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
+import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
 import com.github.damontecres.wholphin.ui.successResponse
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
@@ -55,6 +58,8 @@ class NavDrawerServiceTest {
     private val liveTvApi = mockk<LiveTvApi>()
     private val repository = mockk<ServerRepository>(relaxed = true)
     private val seerr = mockk<SeerrServerRepository>()
+    private val preferencesDao =
+        mockk<ServerPreferencesDao> { every { getNavDrawerPinnedItems(any<JellyfinUser>()) } returns emptyList() }
     private val savedState = mockk<SavedStateStore>(relaxed = true)
 
     private val server = JellyfinServer(UUID.randomUUID(), "server", "http://localhost", null)
@@ -108,7 +113,7 @@ class NavDrawerServiceTest {
                 coroutineScope = scope,
                 api = api,
                 serverRepository = repository,
-                serverPreferencesDao = mockk<ServerPreferencesDao> { every { getNavDrawerPinnedItems(any<JellyfinUser>()) } returns emptyList() },
+                serverPreferencesDao = preferencesDao,
                 seerrServerRepository = seerr,
                 musicService = mockk<MusicService> { every { state } returns MutableStateFlow(MusicServiceState.EMPTY) },
                 savedStateStore = savedState,
@@ -151,6 +156,26 @@ class NavDrawerServiceTest {
             advanceTimeBy(10_001)
             service.getAllUserLibraries(user.id, false)
             verifyRequests(2)
+        }
+
+    @Test
+    fun `Pick for me comes last, and in the order the user chose`() =
+        runTest(dispatcher) {
+            signIn(user)
+            advanceUntilIdle()
+            val items = service.state.value.items
+            assertEquals(3, items.size)
+            assertEquals(NavDrawerItem.Favorites, items.first())
+            assertEquals(NavDrawerItem.PickForMe, items.last())
+
+            every { preferencesDao.getNavDrawerPinnedItems(user) } returns
+                listOf(
+                    NavDrawerPinnedItem(user.rowId, NavDrawerItem.PickForMe.id, NavPinType.PINNED, 0),
+                    NavDrawerPinnedItem(user.rowId, NavDrawerItem.Favorites.id, NavPinType.UNPINNED, 1),
+                )
+            service.updateNavDrawer(user, ServerUserConfig(user.id), false)
+            assertEquals(NavDrawerItem.PickForMe, service.state.value.items.first())
+            assertEquals(listOf(NavDrawerItem.Favorites), service.state.value.moreItems)
         }
 
     @Test

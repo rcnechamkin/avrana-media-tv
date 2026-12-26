@@ -43,6 +43,7 @@ import com.github.damontecres.wholphin.ui.discover.DiscoverPage
 import com.github.damontecres.wholphin.ui.discover.DiscoverRequestGrid
 import com.github.damontecres.wholphin.ui.main.HomePage
 import com.github.damontecres.wholphin.ui.main.settings.HomeSettingsPage
+import com.github.damontecres.wholphin.ui.pick.PickPage
 import com.github.damontecres.wholphin.ui.playback.PlayExternalPage
 import com.github.damontecres.wholphin.ui.playback.PlaybackPage
 import com.github.damontecres.wholphin.ui.preferences.PreferencesPage
@@ -386,6 +387,13 @@ fun DestinationContent(
         Destination.Discover -> {
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
             DiscoverPage(
+                preferences = preferences,
+                modifier = modifier,
+            )
+        }
+
+        Destination.PickForMe -> {
+            PickPage(
                 preferences = preferences,
                 modifier = modifier,
             )

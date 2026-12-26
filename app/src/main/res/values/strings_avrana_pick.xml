@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Avrana Media "Pick for me" page (not translated). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="avrana_pick">Pick for me</string>
+    <string name="avrana_pick_surprise">Surprise me</string>
+    <string name="avrana_pick_fits">Fits in %1$s min</string>
+    <string name="avrana_pick_details">Details</string>
+    <string name="avrana_pick_another">Another one</string>
+    <string name="avrana_pick_only_one">There is nothing else you haven\'t watched yet</string>
+    <string name="avrana_pick_none">Nothing unwatched to pick from</string>
+    <string name="avrana_pick_none_fit">Nothing fits in %1$s minutes</string>
+</resources>

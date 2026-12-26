@@ -43,6 +43,9 @@ All branding is a product flavor with its own source set, so upstream files are 
   saved on the device (`ImageProviderRules.kt`).
 - The automatic update check starts 5 seconds after the app does and asks GitHub at most every 6 hours (`shouldFetch`);
   the 12 hours between prompts are separate.
+- "Pick for me" in the nav drawer (`ui/pick/`, last unless the user reorders the drawer): a random unwatched film or series
+  (`SurpriseService.kt`) or what fits in 20 to 90 minutes (`FitsIn.kt`, which filters by runtime because the server can't).
+  Nothing is loaded until the page is opened, and picks are only kept in memory for the signed-in user.
 - `avrana/`: the asset generator and the APK signing script; this file.
 
 Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the
