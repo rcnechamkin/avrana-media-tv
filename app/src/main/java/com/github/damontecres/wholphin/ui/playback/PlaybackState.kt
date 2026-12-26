@@ -12,6 +12,7 @@ import com.github.damontecres.wholphin.ui.formatBitrate
 import com.github.damontecres.wholphin.util.LoadingState
 import io.github.peerless2012.ass.media.AssHandler
 import org.jellyfin.sdk.model.api.MediaSegmentDto
+import kotlin.time.Duration
 
 data class PlaybackState(
     val loading: LoadingState = LoadingState.Loading,
@@ -22,9 +23,13 @@ data class PlaybackState(
     val analyticsState: AnalyticsState = AnalyticsState(),
     val subtitleCues: List<Cue> = emptyList(),
     val nextUp: BaseItem? = null,
+    /** Ask whether anyone is there before playing [nextUp] */
+    val stillWatching: Boolean = false,
     val playlistIndex: Int = 0,
     val playlist: Playlist = Playlist(emptyList()),
     val maxBitrate: Long = -1L,
+    val playbackSpeed: Float = 1f,
+    val sleepTimer: SleepTimer = SleepTimer.Off,
 ) {
     val hasNext: Boolean get() = (playlistIndex + 1) < playlist.items.size
     val hasPrevious: Boolean get() = playlistIndex > 0
@@ -39,6 +44,17 @@ data class PlaybackState(
     val currentPlaylistItem: PlaylistItem? get() = playlist.items.getOrNull(playlistIndex)
 
     fun nextItem(): PlaylistItem? = playlist.items.getOrNull(playlistIndex + 1)
+}
+
+/** When to pause playback for someone who fell asleep */
+sealed interface SleepTimer {
+    data object Off : SleepTimer
+
+    data class After(
+        val duration: Duration,
+    ) : SleepTimer
+
+    data object EndOfVideo : SleepTimer
 }
 
 data class PlayerInstance(

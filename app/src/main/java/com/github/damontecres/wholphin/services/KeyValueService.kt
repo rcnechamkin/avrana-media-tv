@@ -55,6 +55,14 @@ class KeyValueService
                 } ?: defaultValue
             }
 
+        suspend fun remove(key: String) {
+            dataStore.updateData { preferences ->
+                preferences.toMutablePreferences().apply {
+                    remove(stringPreferencesKey(key))
+                }
+            }
+        }
+
         suspend inline fun <reified T> save(
             key: String,
             value: T,

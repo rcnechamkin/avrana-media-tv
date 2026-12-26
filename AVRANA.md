@@ -30,6 +30,9 @@ All branding is a product flavor with its own source set, so upstream files are 
   `ServerRepository.checkSession` confirms the sign-in afterwards and `reconnects` reloads what failed.
 - Predictive search: `TitleSuggestions.kt` (matching), `SearchSuggestionService.kt` (known titles, recent searches),
   `SearchSuggestionsRow.kt` and `SearchKeyboard.kt`. `DiscoverCache.kt` keeps the last Discover rows.
+- Playback (`PlaybackViewModel.kt`): "Still watching?" once a video has ended and pass-out protection has run out; a sleep
+  timer in the playback settings (`PlayerFactory.sleepExpired` stays set until someone presses a key, and nothing starts
+  by itself meanwhile); and the speed of a series is remembered per user in `KeyValueService` (`speed.<user>.<series>`).
 - `avrana/`: the asset generator and the APK signing script; this file.
 
 Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the

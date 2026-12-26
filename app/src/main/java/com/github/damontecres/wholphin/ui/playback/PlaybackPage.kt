@@ -32,7 +32,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +101,7 @@ import com.github.damontecres.wholphin.util.Media3SubtitleOverride
 import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.extensions.ticks
 import timber.log.Timber
 import kotlin.time.Duration
@@ -185,8 +185,6 @@ fun PlaybackPageContent(
             },
         )
     }
-    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
-    LaunchedEffect(player, playbackSpeed) { player.setPlaybackSpeed(playbackSpeed) }
 
     LaunchedEffect(player, state.currentPlayback?.subtitleDelay) {
         (player as? MpvPlayer)?.subtitleDelay =
@@ -282,7 +280,7 @@ fun PlaybackPageContent(
         viewModel.reportInteraction()
         when (it) {
             is PlaybackAction.PlaybackSpeed -> {
-                playbackSpeed = it.value
+                viewModel.setPlaybackSpeed(it.value)
             }
 
             is PlaybackAction.Scale -> {
@@ -326,6 +324,10 @@ fun PlaybackPageContent(
                 } else {
                     player.seekToPrevious()
                 }
+            }
+
+            is PlaybackAction.ChangeSleepTimer -> {
+                viewModel.setSleepTimer(it.sleepTimer)
             }
 
             is PlaybackAction.ChangeBitrate -> {
@@ -664,59 +666,71 @@ fun PlaybackPageContent(
                 // Finishing the countdown and clicking the card can both ask to move on from this item
                 val fromItemId = remember { state.currentPlaylistItem?.id }
                 val playNext = { fromItemId?.let(viewModel::autoAdvance) }
-                var autoPlayEnabled by remember { mutableStateOf(viewModel.shouldAutoPlayNextUp()) }
-                var timeLeft by remember {
-                    mutableLongStateOf(
-                        preferences.appPreferences.playbackPreferences.autoPlayNextDelaySeconds,
+                val title =
+                    listOfNotNull(
+                        it.data.seasonEpisode,
+                        it.name,
+                    ).joinToString(" - ")
+                val cardModifier =
+                    Modifier
+                        .padding(8.dp)
+//                                .height(128.dp)
+                        .fillMaxHeight(1 - playerSize)
+                        .fillMaxWidth(.66f)
+                        .align(Alignment.BottomCenter)
+                        .background(
+                            MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp),
+                            shape = RoundedCornerShape(8.dp),
+                        )
+                val onClickNext: () -> Unit = {
+                    viewModel.reportInteraction()
+                    controllerViewState.hideControls()
+                    playNext()
+                }
+                if (state.stillWatching) {
+                    StillWatching(
+                        title = title,
+                        onContinue = onClickNext,
+                        onStop = viewModel.navigationManager::goBack,
+                        modifier = cardModifier,
                     )
-                }
-                BackHandler(timeLeft > 0 && autoPlayEnabled) {
-                    timeLeft = -1
-                    autoPlayEnabled = false
-                }
-                if (autoPlayEnabled) {
-                    LaunchedEffect(Unit) {
-                        if (timeLeft == 0L) {
-                            playNext()
-                        } else {
-                            while (timeLeft > 0) {
-                                delay(1.seconds)
-                                timeLeft--
-                            }
-                            if (timeLeft == 0L && autoPlayEnabled) {
+                } else {
+                    var autoPlayEnabled by remember { mutableStateOf(viewModel.shouldAutoPlayNextUp()) }
+                    var timeLeft by remember {
+                        mutableLongStateOf(
+                            preferences.appPreferences.playbackPreferences.autoPlayNextDelaySeconds,
+                        )
+                    }
+                    BackHandler(timeLeft > 0 && autoPlayEnabled) {
+                        timeLeft = -1
+                        autoPlayEnabled = false
+                    }
+                    if (autoPlayEnabled) {
+                        LaunchedEffect(Unit) {
+                            if (timeLeft == 0L) {
                                 playNext()
+                            } else {
+                                while (timeLeft > 0) {
+                                    delay(1.seconds)
+                                    timeLeft--
+                                }
+                                if (timeLeft == 0L && autoPlayEnabled) {
+                                    playNext()
+                                }
                             }
                         }
                     }
+                    NextUpEpisode(
+                        title = title,
+                        description = it.data.overview,
+                        imageUrl = LocalImageUrlService.current.rememberImageUrl(it),
+                        aspectRatio = it.aspectRatio ?: AspectRatios.WIDE,
+                        onClick = onClickNext,
+                        timeLeft = if (autoPlayEnabled) timeLeft.seconds else null,
+                        runtime = it.data.runTimeTicks?.ticks,
+                        modifier = cardModifier,
+                    )
                 }
-                NextUpEpisode(
-                    title =
-                        listOfNotNull(
-                            it.data.seasonEpisode,
-                            it.name,
-                        ).joinToString(" - "),
-                    description = it.data.overview,
-                    imageUrl = LocalImageUrlService.current.rememberImageUrl(it),
-                    aspectRatio = it.aspectRatio ?: AspectRatios.WIDE,
-                    onClick = {
-                        viewModel.reportInteraction()
-                        controllerViewState.hideControls()
-                        playNext()
-                    },
-                    timeLeft = if (autoPlayEnabled) timeLeft.seconds else null,
-                    runtime = it.data.runTimeTicks?.ticks,
-                    modifier =
-                        Modifier
-                            .padding(8.dp)
-//                                    .height(128.dp)
-                            .fillMaxHeight(1 - playerSize)
-                            .fillMaxWidth(.66f)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp),
-                                shape = RoundedCornerShape(8.dp),
-                            ),
-                )
             }
         }
     }
@@ -768,7 +782,7 @@ fun PlaybackPageContent(
                     audioStreams = state.currentMediaInfo.audioStreams,
                     subtitleIndex = state.currentPlayback?.subtitleIndex,
                     subtitleStreams = state.currentMediaInfo.subtitleStreams,
-                    playbackSpeed = playbackSpeed,
+                    playbackSpeed = state.playbackSpeed,
                     contentScale = contentScale,
                     subtitleDelay = state.currentPlayback?.subtitleDelay ?: Duration.ZERO,
                     hasSubtitleDownloadPermission =
@@ -777,7 +791,10 @@ fun PlaybackPageContent(
                     // See https://github.com/damontecres/Wholphin/issues/164
                     playbackSpeedEnabled = playerBackend == PlayerBackend.MPV || state.currentPlayback?.audioDecoder != null,
                     maxBitrate = state.maxBitrate,
+                    sleepTimer = state.sleepTimer,
+                    isLiveTv = state.currentPlayback?.item?.type == BaseItemKind.TV_CHANNEL,
                 ),
+            sleepTimeLeft = viewModel::sleepTimeLeft,
             onDismissRequest = {
                 viewModel.reportInteraction()
                 playbackDialog =
@@ -785,6 +802,7 @@ fun PlaybackPageContent(
                         // Go back to settings dialog
                         PlaybackDialogType.PLAYBACK_SPEED,
                         PlaybackDialogType.VIDEO_SCALE,
+                        PlaybackDialogType.SLEEP_TIMER,
                         -> PlaybackDialogType.SETTINGS
 
                         else -> null

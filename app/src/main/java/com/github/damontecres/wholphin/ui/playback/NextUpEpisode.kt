@@ -49,6 +49,7 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.ui.AppColors
 import com.github.damontecres.wholphin.ui.AspectRatios
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
+import com.github.damontecres.wholphin.ui.components.TextButton
 import com.github.damontecres.wholphin.ui.dot
 import com.github.damontecres.wholphin.ui.formatDuration
 import com.github.damontecres.wholphin.ui.formatTime
@@ -164,6 +165,49 @@ fun NextUpEpisode(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Asks whether to go on with the next episode, instead of [NextUpEpisode] when nobody has pressed anything for a while
+ */
+@Composable
+fun StillWatching(
+    title: String,
+    onContinue: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.tryRequestFocus() }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.avrana_still_watching),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TextButton(
+                stringRes = R.string.continue_string,
+                onClick = onContinue,
+                modifier = Modifier.focusRequester(focusRequester),
+            )
+            TextButton(
+                stringRes = R.string.avrana_stop,
+                onClick = onStop,
+            )
         }
     }
 }

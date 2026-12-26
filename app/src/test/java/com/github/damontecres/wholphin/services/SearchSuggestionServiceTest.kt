@@ -1,21 +1,18 @@
 package com.github.damontecres.wholphin.services
 
 import android.content.Context
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.emptyPreferences
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.JellyfinUser
 import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrItemType
+import com.github.damontecres.wholphin.test.InMemoryPreferences
 import com.github.damontecres.wholphin.ui.search.missingTitle
 import com.github.damontecres.wholphin.ui.successQueryResult
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.jellyfin.sdk.api.client.ApiClient
@@ -40,14 +37,7 @@ class SearchSuggestionServiceTest {
     private val api = mockk<ApiClient> { every { libraryApi } returns library }
     private val repository = mockk<ServerRepository>()
 
-    // The real one can't replace its file on Windows
-    private val dataStore =
-        object : DataStore<Preferences> {
-            override val data = MutableStateFlow(emptyPreferences())
-
-            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) =
-                transform(data.value).also { data.value = it }
-        }
+    private val dataStore = InMemoryPreferences()
 
     private fun service() =
         mockk<Context> { every { cacheDir } returns folder.root }.let {

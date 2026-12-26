@@ -70,6 +70,14 @@ class PlayerFactory
         var currentPlayer: Player? = null
             private set
 
+        /**
+         * Whether the sleep timer paused playback and nobody has done anything since
+         *
+         * Until then playback must not start by itself, for example when returning to the app
+         */
+        @Volatile
+        var sleepExpired: Boolean = false
+
         suspend fun createVideoPlayer(
             backend: PlayerBackend,
             appPreferences: AppPreferences,

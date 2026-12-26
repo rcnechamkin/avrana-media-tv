@@ -23,7 +23,7 @@ class PlaybackLifecycleObserver
         }
 
         override fun onResume(owner: LifecycleOwner) {
-            if (wasPlaying == true) {
+            if (wasPlaying == true && !playerFactory.sleepExpired) {
                 playerFactory.currentPlayer?.let {
                     if (!it.isReleased) it.play()
                 }

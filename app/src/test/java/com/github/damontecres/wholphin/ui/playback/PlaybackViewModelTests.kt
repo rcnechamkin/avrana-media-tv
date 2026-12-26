@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.github.damontecres.wholphin.data.ItemPlaybackDao
 import com.github.damontecres.wholphin.data.ItemPlaybackRepository
 import com.github.damontecres.wholphin.data.ServerRepository
@@ -24,6 +25,7 @@ import com.github.damontecres.wholphin.preferences.updatePlaybackPreferences
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
+import com.github.damontecres.wholphin.services.KeyValueService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.PlayerCreation
@@ -36,7 +38,9 @@ import com.github.damontecres.wholphin.services.StreamChoiceReason
 import com.github.damontecres.wholphin.services.StreamChoiceResult
 import com.github.damontecres.wholphin.services.StreamChoiceService
 import com.github.damontecres.wholphin.services.UserPreferencesService
+import com.github.damontecres.wholphin.test.InMemoryPreferences
 import com.github.damontecres.wholphin.test.TestTracks
+import com.github.damontecres.wholphin.test.episode
 import com.github.damontecres.wholphin.test.movie
 import com.github.damontecres.wholphin.test.playlist
 import com.github.damontecres.wholphin.ui.nav.Destination
@@ -59,6 +63,7 @@ import io.mockk.verifyOrder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.InternalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -74,6 +79,7 @@ import org.jellyfin.sdk.api.operations.VideoApi
 import org.jellyfin.sdk.model.DeviceInfo
 import org.jellyfin.sdk.model.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaSegmentDtoQueryResult
 import org.jellyfin.sdk.model.api.MediaSegmentType
@@ -90,6 +96,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 @RunWith(RobolectricTestRunner::class)
@@ -114,6 +121,9 @@ class PlaybackViewModelTests {
     private val mockImageUrlService = mockk<ImageUrlService>(relaxed = true)
     private val mockScreensaverService = mockk<ScreensaverService>(relaxed = true)
     private val mockMusicService = mockk<MusicService>(relaxed = true)
+
+    private val keyValueService = KeyValueService(InMemoryPreferences())
+    private var sleepExpired = false
 
     private val mockLibraryApi = mockk<LibraryApi>()
     private val mockMediaInfoApi = mockk<MediaInfoApi>()
@@ -140,6 +150,7 @@ class PlaybackViewModelTests {
             imageUrlService = mockImageUrlService,
             screensaverService = mockScreensaverService,
             musicService = mockMusicService,
+            keyValueService = keyValueService,
             destination = destination,
         )
 
@@ -224,6 +235,8 @@ class PlaybackViewModelTests {
         } returns emptyList()
         coEvery { mockPlayerFactory.createVideoPlayer(any(), any()) } returns
             PlayerCreation(mockPlayer)
+        every { mockPlayerFactory.sleepExpired } answers { sleepExpired }
+        every { mockPlayerFactory.sleepExpired = any() } answers { sleepExpired = firstArg() }
         every { mockPlayerFactory.createMediaSession(any()) } returns mockk(relaxed = true)
 
         coEvery {
@@ -618,7 +631,8 @@ class PlaybackViewModelTests {
             testScheduler.advanceTimeBy(100.milliseconds)
 
             Assert.assertEquals(0, viewModel.state.value.playlistIndex)
-            Assert.assertTrue(viewModel.controllerViewState.controlsVisible)
+            Assert.assertTrue(viewModel.state.value.stillWatching)
+            Assert.assertEquals(movie2, viewModel.state.value.nextUp?.data)
             verify(exactly = 0) { mockNavigationManager.goBack() }
         }
 
@@ -1243,5 +1257,362 @@ class PlaybackViewModelTests {
             } finally {
                 viewModel.segmentJob?.cancel()
             }
+        }
+
+    /** Nobody has pressed anything for longer than the pass out protection allows */
+    private suspend fun TestScope.createUnattendedViewModel(
+        block: PlaybackPreferences.Builder.() -> Unit = {},
+    ): PlaybackViewModel {
+        val viewModel =
+            createPlaylistViewModel {
+                showNextUpWhen = ShowNextUpWhen.END_OF_PLAYBACK
+                autoPlayNext = true
+                passOutProtectionMs = 60_000
+                block()
+            }
+        var now = 0L
+        viewModel.monotonicClock = { now }
+        viewModel.reportInteraction()
+        now = 60_000
+        return viewModel
+    }
+
+    @Test
+    fun `Asks whether anyone is still watching and continues once`() =
+        runTest(testDispatcher) {
+            val viewModel = createUnattendedViewModel()
+            Assert.assertFalse(viewModel.state.value.stillWatching)
+
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            Assert.assertTrue(viewModel.state.value.stillWatching)
+            Assert.assertEquals(movie2, viewModel.state.value.nextUp?.data)
+            Assert.assertEquals(listOf(movie.id), playedItems())
+
+            // Pressing continue twice
+            repeat(2) {
+                viewModel.reportInteraction()
+                viewModel.autoAdvance(movie.id)
+            }
+            testScheduler.advanceUntilIdle()
+            Assert.assertFalse(viewModel.state.value.stillWatching)
+            Assert.assertNull(viewModel.state.value.nextUp)
+            Assert.assertEquals(listOf(movie.id, movie2.id), playedItems())
+            Assert.assertTrue(viewModel.shouldAutoPlayNextUp())
+        }
+
+    @Test
+    fun `Doesn't ask whether anyone is still watching without automatic play`() =
+        runTest(testDispatcher) {
+            val viewModel = createUnattendedViewModel { autoPlayNext = false }
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(movie2, viewModel.state.value.nextUp?.data)
+            Assert.assertFalse(viewModel.state.value.stillWatching)
+        }
+
+    @Test
+    fun `Doesn't ask whether anyone is still watching soon after an interaction`() =
+        runTest(testDispatcher) {
+            val viewModel = createUnattendedViewModel()
+            viewModel.reportInteraction()
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(movie2, viewModel.state.value.nextUp?.data)
+            Assert.assertFalse(viewModel.state.value.stillWatching)
+        }
+
+    @Test
+    fun `Doesn't ask whether anyone is still watching after the last item`() =
+        runTest(testDispatcher) {
+            val viewModel = createUnattendedViewModel()
+            viewModel.playItemInPlaylist(BaseItem(movie3))
+            testScheduler.advanceUntilIdle()
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            Assert.assertFalse(viewModel.state.value.stillWatching)
+            verify(exactly = 1) { mockNavigationManager.goBack() }
+        }
+
+    @Test
+    fun `Asks whether anyone is still watching only after the credits`() =
+        runTest(testDispatcher, timeout = 8.seconds) {
+            val credits = introSegmentMovie2.copy(itemId = movie.id, type = MediaSegmentType.OUTRO)
+            coEvery { mockMediaSegmentsApi.getItemSegments(movie.id) } returns
+                successResponse(MediaSegmentDtoQueryResult(listOf(credits), 1, 0))
+            every { mockPlayer.currentPosition } returns 5.5.seconds.inWholeMilliseconds
+            setupForPlaylist()
+            setupPreferences {
+                showNextUpWhen = ShowNextUpWhen.DURING_CREDITS
+                autoPlayNext = true
+                passOutProtectionMs = 60_000
+            }
+            val viewModel = create(Destination.PlaybackList(playlist.id))
+            var now = 0L
+            viewModel.monotonicClock = { now }
+            viewModel.reportInteraction()
+            now = 60_000
+            try {
+                testScheduler.advanceTimeBy(1500.milliseconds)
+                Assert.assertEquals(movie2, viewModel.state.value.nextUp?.data)
+                Assert.assertFalse(viewModel.state.value.stillWatching)
+
+                viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+                testScheduler.advanceTimeBy(100.milliseconds)
+                Assert.assertTrue(viewModel.state.value.stillWatching)
+
+                viewModel.cancelUpNextEpisode()
+                Assert.assertFalse(viewModel.state.value.stillWatching)
+            } finally {
+                viewModel.segmentJob?.cancel()
+            }
+        }
+
+    private suspend fun TestScope.createViewModelForSleep(
+        block: PlaybackPreferences.Builder.() -> Unit = {
+            showNextUpWhen = ShowNextUpWhen.END_OF_PLAYBACK
+            autoPlayNext = true
+        },
+    ): PlaybackViewModel {
+        val viewModel = createPlaylistViewModel(block)
+        viewModel.monotonicClock = { testScheduler.currentTime }
+        clearMocks(mockPlayer, answers = false)
+        return viewModel
+    }
+
+    @Test
+    fun `The sleep timer pauses at the deadline also after switching`() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModelForSleep()
+            val timer = SleepTimer.After(15.minutes)
+            viewModel.setSleepTimer(timer)
+            testScheduler.advanceTimeBy(10.minutes)
+            Assert.assertEquals(5.minutes, viewModel.sleepTimeLeft())
+
+            viewModel.autoAdvance(movie.id)
+            testScheduler.advanceTimeBy(5.minutes - 1.seconds)
+            Assert.assertEquals(listOf(movie2.id), playedItems())
+            Assert.assertEquals(timer, viewModel.state.value.sleepTimer)
+            verify(exactly = 0) { mockPlayer.pause() }
+            // Next up is counting down
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceTimeBy(100.milliseconds)
+            Assert.assertEquals(movie3, viewModel.state.value.nextUp?.data)
+
+            testScheduler.advanceTimeBy(1.seconds)
+            verify(exactly = 1) { mockPlayer.pause() }
+            Assert.assertTrue(sleepExpired)
+            Assert.assertNull(viewModel.state.value.nextUp)
+            Assert.assertEquals(SleepTimer.Off, viewModel.state.value.sleepTimer)
+            Assert.assertNull(viewModel.sleepTimeLeft())
+
+            // A countdown that just finished is too late
+            viewModel.autoAdvance(movie2.id)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(movie2.id), playedItems())
+
+            viewModel.reportInteraction()
+            Assert.assertFalse(sleepExpired)
+            viewModel.autoAdvance(movie2.id)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(movie2.id, movie3.id), playedItems())
+        }
+
+    @Test
+    fun `Turning the sleep timer off or changing it cancels the old deadline`() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModelForSleep()
+            viewModel.setSleepTimer(SleepTimer.After(15.minutes))
+            viewModel.setSleepTimer(SleepTimer.After(30.minutes))
+            testScheduler.advanceTimeBy(20.minutes)
+            verify(exactly = 0) { mockPlayer.pause() }
+            viewModel.setSleepTimer(SleepTimer.Off)
+            testScheduler.advanceUntilIdle()
+            verify(exactly = 0) { mockPlayer.pause() }
+            Assert.assertFalse(sleepExpired)
+        }
+
+    @Test
+    fun `An item still loading when the sleep timer runs out doesn't start`() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModelForSleep()
+            val loaded = holdLoading(movie2)
+            viewModel.setSleepTimer(SleepTimer.After(15.minutes))
+            viewModel.autoAdvance(movie.id)
+            testScheduler.advanceUntilIdle()
+            Assert.assertTrue(sleepExpired)
+
+            loaded.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(movie2.id), playedItems())
+            verify(exactly = 0) { mockPlayer.play() }
+        }
+
+    @Test
+    fun `The sleep timer can stop at the end of the video`() =
+        runTest(testDispatcher) {
+            val viewModel =
+                createViewModelForSleep {
+                    showNextUpWhen = ShowNextUpWhen.NEXT_UP_NEVER
+                    autoPlayNext = true
+                }
+            Assert.assertTrue(viewModel.shouldAutoPlayNextUp())
+            viewModel.setSleepTimer(SleepTimer.EndOfVideo)
+            testScheduler.advanceUntilIdle()
+            // No counting down during the credits
+            Assert.assertFalse(viewModel.shouldAutoPlayNextUp())
+            verify(exactly = 0) { mockPlayer.pause() }
+
+            viewModel.onPlaybackStateChanged(Player.STATE_ENDED)
+            testScheduler.advanceUntilIdle()
+            verify(exactly = 1) { mockPlayer.pause() }
+            verify(exactly = 0) { mockPlayer.setMediaItem(any(), any<Long>()) }
+            Assert.assertTrue(sleepExpired)
+            Assert.assertEquals(0, viewModel.state.value.playlistIndex)
+            Assert.assertNull(viewModel.state.value.nextUp)
+            Assert.assertEquals(SleepTimer.Off, viewModel.state.value.sleepTimer)
+        }
+
+    @Test
+    fun `Resuming without a key press also ends sleeping`() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModelForSleep()
+            viewModel.setSleepTimer(SleepTimer.After(15.minutes))
+            testScheduler.advanceUntilIdle()
+            viewModel.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            Assert.assertTrue(sleepExpired)
+            viewModel.onPlayWhenReadyChanged(true, Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE)
+            Assert.assertFalse(sleepExpired)
+        }
+
+    private val seriesId = UUID.randomUUID()
+    private val episode1 = episode(seriesId = seriesId, name = "Test Episode 1")
+    private val episode2 = episode(seriesId = seriesId, name = "Test Episode 2")
+    private val speedKey = "speed.$userId.$seriesId"
+
+    private suspend fun TestScope.createSpeedViewModel(items: List<PlaylistItem>): PlaybackViewModel {
+        setupForPlaylist()
+        coEvery {
+            mockPlaylistCreator.createFrom(
+                item = playlist,
+                startIndex = any(),
+                sortAndDirection = any(),
+                shuffled = any(),
+                recursive = any(),
+                filter = any(),
+            )
+        } returns PlaylistCreationResult.Success(Playlist(items))
+        setupPreferences { }
+        keyValueService.save(speedKey, 1.5f)
+        return createViewModel(Destination.PlaybackList(playlist.id))
+    }
+
+    private suspend fun TestScope.createSpeedViewModel(vararg items: BaseItemDto) =
+        createSpeedViewModel(items.map { PlaylistItem.Media(BaseItem(it)) })
+
+    private fun TestScope.reportAudioDecoder(viewModel: PlaybackViewModel) {
+        viewModel.onAudioDecoderInitialized(mockk<AnalyticsListener.EventTime>(), "decoder", 0, 0)
+        testScheduler.advanceUntilIdle()
+    }
+
+    @Test
+    fun `A remembered speed is applied once the audio decoder is known`() =
+        runTest(testDispatcher) {
+            val viewModel = createSpeedViewModel(episode1, episode2)
+            // Passed through or not known yet
+            viewModel.onPlaybackStateChanged(Player.STATE_READY)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(1f, viewModel.state.value.playbackSpeed)
+            verify(exactly = 0) { mockPlayer.setPlaybackSpeed(1.5f) }
+
+            reportAudioDecoder(viewModel)
+            reportAudioDecoder(viewModel)
+            Assert.assertEquals(1.5f, viewModel.state.value.playbackSpeed)
+            verify(exactly = 1) { mockPlayer.setPlaybackSpeed(1.5f) }
+            verify(exactly = 1) { Toast.makeText(any(), any<CharSequence>(), Toast.LENGTH_SHORT) }
+
+            // The next episode starts over
+            clearMocks(mockPlayer, answers = false)
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(1f, viewModel.state.value.playbackSpeed)
+            verifyOrder {
+                mockPlayer.setPlaybackSpeed(1f)
+                mockPlayer.setMediaItem(any(), any<Long>())
+            }
+            verify(exactly = 0) { mockPlayer.setPlaybackSpeed(1.5f) }
+            reportAudioDecoder(viewModel)
+            verify(exactly = 1) { mockPlayer.setPlaybackSpeed(1.5f) }
+        }
+
+    @Test
+    fun `The old video's audio decoder doesn't change the speed`() =
+        runTest(testDispatcher) {
+            val viewModel = createSpeedViewModel(movie, episode1)
+            val loaded = holdLoading(episode1)
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            reportAudioDecoder(viewModel)
+            loaded.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            verify(exactly = 0) { mockPlayer.setPlaybackSpeed(1.5f) }
+            reportAudioDecoder(viewModel)
+            verify(exactly = 1) { mockPlayer.setPlaybackSpeed(1.5f) }
+        }
+
+    @Test
+    fun `Intros and live TV play at normal speed`() =
+        runTest(testDispatcher) {
+            val live = episode2.copy(type = BaseItemKind.TV_CHANNEL)
+            val viewModel =
+                createSpeedViewModel(
+                    listOf(PlaylistItem.Intro(BaseItem(episode1)), PlaylistItem.Media(BaseItem(live))),
+                )
+            // Live streams are played without choosing a source
+            every {
+                mockVideosApi.getVideoStreamUrl(itemId = live.id, mediaSourceId = any(), static = any(), tag = any(), playSessionId = any())
+            } returns videoStreamUrl
+            reportAudioDecoder(viewModel)
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(live.id, viewModel.state.value.currentPlayback?.itemId)
+            reportAudioDecoder(viewModel)
+            Assert.assertEquals(1f, viewModel.state.value.playbackSpeed)
+            verify(exactly = 0) { mockPlayer.setPlaybackSpeed(1.5f) }
+        }
+
+    @Test
+    fun `A chosen speed is remembered per series until set back to normal`() =
+        runTest(testDispatcher) {
+            val viewModel = createSpeedViewModel(episode1, movie)
+            viewModel.setPlaybackSpeed(1.25f)
+            verify(exactly = 1) { mockPlayer.setPlaybackSpeed(1.25f) }
+            Assert.assertEquals(1.25f, viewModel.state.value.playbackSpeed)
+            viewModel.setPlaybackSpeed(2f)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(2f, keyValueService.get<Float>(speedKey).first())
+            // The choice replaces what was remembered
+            reportAudioDecoder(viewModel)
+            Assert.assertEquals(2f, viewModel.state.value.playbackSpeed)
+
+            viewModel.setPlaybackSpeed(1f)
+            testScheduler.advanceUntilIdle()
+            Assert.assertTrue(
+                keyValueService.dataStore.data
+                    .first()
+                    .asMap()
+                    .isEmpty(),
+            )
+
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            viewModel.setPlaybackSpeed(2f)
+            testScheduler.advanceUntilIdle()
+            Assert.assertTrue(
+                keyValueService.dataStore.data
+                    .first()
+                    .asMap()
+                    .isEmpty(),
+            )
         }
 }

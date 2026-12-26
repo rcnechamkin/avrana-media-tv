@@ -18,6 +18,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -30,6 +31,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -51,8 +53,10 @@ import com.github.damontecres.wholphin.ui.playback.overlay.BottomDialog
 import com.github.damontecres.wholphin.ui.playback.overlay.BottomDialogItem
 import com.github.damontecres.wholphin.ui.playback.overlay.PlaybackAction
 import com.github.damontecres.wholphin.ui.tryRequestFocus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 enum class PlaybackDialogType {
     DEBUG,
@@ -63,6 +67,7 @@ enum class PlaybackDialogType {
     VIDEO_SCALE,
     SUBTITLE_DELAY,
     BITRATE,
+    SLEEP_TIMER,
 }
 
 data class PlaybackSettings(
@@ -77,6 +82,8 @@ data class PlaybackSettings(
     val hasSubtitleDownloadPermission: Boolean,
     val playbackSpeedEnabled: Boolean,
     val maxBitrate: Long,
+    val sleepTimer: SleepTimer,
+    val isLiveTv: Boolean,
 )
 
 /**
@@ -98,6 +105,7 @@ fun PlaybackDialog(
     onClickPlaybackDialogType: (PlaybackDialogType) -> Unit,
     onPlaybackActionClick: (PlaybackAction) -> Unit,
     onChangeSubtitleDelay: (Duration) -> Unit,
+    sleepTimeLeft: () -> Duration?,
 ) {
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
     // TODO, shouldn't this work out of the box?
@@ -175,6 +183,13 @@ fun PlaybackDialog(
                     )
                     add(
                         BottomDialogItem(
+                            data = PlaybackDialogType.SLEEP_TIMER,
+                            headline = stringResource(R.string.avrana_sleep_timer),
+                            supporting = sleepTimerStatus(settings.sleepTimer, sleepTimeLeft),
+                        ),
+                    )
+                    add(
+                        BottomDialogItem(
                             data = PlaybackDialogType.DEBUG,
                             headline = stringResource(if (settings.showDebugInfo) R.string.hide_debug_info else R.string.show_debug_info),
                             supporting = null,
@@ -216,7 +231,7 @@ fun PlaybackDialog(
                 playbackSpeedOptions.map {
                     BottomDialogItem(
                         data = it,
-                        headline = it.toString().removeSuffix(".0") + "x",
+                        headline = formatPlaybackSpeed(it),
                         supporting = null,
                     )
                 }
@@ -283,6 +298,31 @@ fun PlaybackDialog(
             }
         }
 
+        PlaybackDialogType.SLEEP_TIMER -> {
+            val choices =
+                sleepTimerOptions
+                    .filter { it != SleepTimer.EndOfVideo || !settings.isLiveTv }
+                    .map {
+                        BottomDialogItem(
+                            data = it,
+                            headline = it.displayName(),
+                            supporting = null,
+                        )
+                    }
+            BottomDialog(
+                choices = choices,
+                currentChoice = choices.firstOrNull { it.data == settings.sleepTimer },
+                onDismissRequest = {
+                    onControllerInteraction.invoke()
+                    onDismissRequest.invoke()
+                },
+                onSelectChoice = { _, choice ->
+                    onPlaybackActionClick.invoke(PlaybackAction.ChangeSleepTimer(choice.data))
+                },
+                gravity = leftGravity,
+            )
+        }
+
         PlaybackDialogType.BITRATE -> {
             val choices =
                 AppPreference.bitrateValues.map { bitrate ->
@@ -306,6 +346,32 @@ fun PlaybackDialog(
             )
         }
     }
+}
+
+@Composable
+private fun SleepTimer.displayName(): String =
+    when (this) {
+        SleepTimer.Off -> stringResource(R.string.avrana_sleep_timer_off)
+        is SleepTimer.After -> duration.inWholeMinutes.toInt().let { pluralStringResource(R.plurals.minutes, it, it.toString()) }
+        SleepTimer.EndOfVideo -> stringResource(R.string.avrana_sleep_timer_end)
+    }
+
+/** The time left while the timer is running */
+@Composable
+private fun sleepTimerStatus(
+    sleepTimer: SleepTimer,
+    timeLeft: () -> Duration?,
+): String {
+    if (sleepTimer !is SleepTimer.After) return sleepTimer.displayName()
+    val left by produceState(timeLeft() ?: Duration.ZERO, sleepTimer) {
+        while (true) {
+            value = timeLeft() ?: Duration.ZERO
+            delay(1.seconds)
+        }
+    }
+    // Rounded up, so that it starts at the chosen time
+    val minutes = ((left.inWholeSeconds + 59) / 60).toInt()
+    return pluralStringResource(R.plurals.avrana_sleep_timer_left, minutes, minutes)
 }
 
 @Composable

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Avrana Media playback (not translated). -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <string name="avrana_still_watching">Still watching?</string>
+    <string name="avrana_stop">Stop</string>
+    <string name="avrana_sleep_timer">Sleep timer</string>
+    <string name="avrana_sleep_timer_off">Off</string>
+    <string name="avrana_sleep_timer_end">When this video ends</string>
+    <plurals name="avrana_sleep_timer_left">
+        <item quantity="one">%d minute left</item>
+        <item quantity="other">%d minutes left</item>
+    </plurals>
+    <string name="avrana_playing_at_speed">Playing at %1$s</string>
+</resources>

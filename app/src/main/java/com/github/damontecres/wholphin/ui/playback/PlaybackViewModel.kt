@@ -49,6 +49,7 @@ import com.github.damontecres.wholphin.preferences.enabled
 import com.github.damontecres.wholphin.services.DatePlayedService
 import com.github.damontecres.wholphin.services.DeviceProfileService
 import com.github.damontecres.wholphin.services.ImageUrlService
+import com.github.damontecres.wholphin.services.KeyValueService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.PlayerFactory
@@ -92,6 +93,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -159,6 +161,7 @@ class PlaybackViewModel
         private val imageUrlService: ImageUrlService,
         private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
+        private val keyValueService: KeyValueService,
         @Assisted private val destination: Destination,
     ) : ViewModel(),
         Player.Listener,
@@ -258,13 +261,14 @@ class PlaybackViewModel
         ) {
             if (this::player.isInitialized) onMain { player.pause() }
             retry = onRetry
-            _state.update { it.copy(loading = error, nextUp = null) }
+            _state.update { it.copy(loading = error, nextUp = null, stillWatching = false) }
         }
 
         fun retryPlayback() {
             val retry = this.retry ?: return
             this.retry = null
             connectionRetries = 0
+            playerFactory.sleepExpired = false
             _state.update { it.copy(loading = LoadingState.Loading) }
             viewModelScope.launchIO { retry.invoke() }
         }
@@ -346,6 +350,7 @@ class PlaybackViewModel
          * Initialize from the UI to start playback
          */
         private suspend fun init() {
+            playerFactory.sleepExpired = false
             musicService.stop()
             this.preferences = userPreferencesService.getCurrent()
             val maxBitrate =
@@ -354,6 +359,7 @@ class PlaybackViewModel
             _state.update {
                 it.copy(
                     nextUp = null,
+                    stillWatching = false,
                     maxBitrate = maxBitrate,
                 )
             }
@@ -685,7 +691,11 @@ class PlaybackViewModel
                         trickPlayInfo = trickPlayInfo,
                     )
                 }
+                val storedSpeed = getStoredSpeed(playlistItem)
                 withContext(WholphinDispatchers.Main) {
+                    player.setPlaybackSpeed(1f)
+                    _state.update { it.copy(playbackSpeed = 1f) }
+                    pendingSpeed = storedSpeed
                     val error =
                         changeStreams(
                             item = item,
@@ -698,12 +708,17 @@ class PlaybackViewModel
                         )
                     // The player still has the previous item, so don't start that again
                     if (error != null) throw NoStreamException(error)
-                    player.prepare()
-                    player.play()
+                    prepareAndPlay()
                 }
                 listenForSegments(item.id)
                 return@withContext true
             }
+
+        /** Start what was just loaded, unless the sleep timer ran out in the meantime */
+        private fun prepareAndPlay() {
+            player.prepare()
+            if (!playerFactory.sleepExpired) player.play()
+        }
 
         /**
          * Change which streams (ie audio or subtitle) are active
@@ -1195,7 +1210,12 @@ class PlaybackViewModel
             }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY) connectionRetries = 0
+            if (playbackState == Player.STATE_READY) {
+                connectionRetries = 0
+                val playback = state.value.currentPlayback
+                // MPV doesn't report its decoders, but can always change speed
+                if (playback?.backend == PlayerBackend.MPV) applyPendingSpeed(playback.itemId)
+            }
             if (playbackState == Player.STATE_ENDED) {
                 Timber.v("Playback state is STATE_ENDED")
                 // Read which item ended before checking for a switch, since the switch is announced first
@@ -1215,6 +1235,12 @@ class PlaybackViewModel
                     Timber.v("Already moved on from %s", endedItemId)
                     return@withLock
                 }
+                if (playerFactory.sleepExpired) return@withLock
+                if (state.sleepTimer == SleepTimer.EndOfVideo && currentItem !is PlaylistItem.Intro) {
+                    Timber.v("Sleep timer was set to the end of this item")
+                    expireSleepTimer()
+                    return@withLock
+                }
                 when (val nextItem = state.nextItem()) {
                     is PlaylistItem.Intro -> {
                         Timber.v("Next item is intro, so playing immediately")
@@ -1223,6 +1249,7 @@ class PlaybackViewModel
 
                     is PlaylistItem.Media -> {
                         val prefs = preferences.appPreferences.playbackPreferences
+                        val stillWatching = autoPlayEnabled() && !withinProtectionWindow()
                         when {
                             currentItem is PlaylistItem.Intro -> {
                                 Timber.v("Current item is intro, so playing next up immediately")
@@ -1234,18 +1261,14 @@ class PlaybackViewModel
                                 navigationManager.goBack()
                             }
 
-                            prefs.showNextUpWhen != ShowNextUpWhen.NEXT_UP_NEVER -> {
-                                Timber.v("Setting next up to ${nextItem.id}")
-                                _state.update { it.copy(nextUp = nextItem.item) }
-                            }
-
-                            shouldAutoPlayNextUp() -> {
+                            prefs.showNextUpWhen == ShowNextUpWhen.NEXT_UP_NEVER && !stillWatching -> {
                                 Timber.v("Never show next up, so playing it immediately")
                                 startTransition(state.playlistIndex + 1)
                             }
 
                             else -> {
-                                controllerViewState.showControls()
+                                Timber.v("Setting next up to ${nextItem.id}, stillWatching=$stillWatching")
+                                _state.update { it.copy(nextUp = nextItem.item, stillWatching = stillWatching) }
                             }
                         }
                     }
@@ -1426,17 +1449,145 @@ class PlaybackViewModel
         fun reportInteraction() {
 //            Timber.v("reportInteraction")
             lastInteractionMs = monotonicClock()
+            playerFactory.sleepExpired = false
         }
 
-        fun shouldAutoPlayNextUp(): Boolean =
-            preferences.appPreferences.playbackPreferences.let {
-                it.autoPlayNext &&
-                    if (it.passOutProtectionMs > 0) {
-                        (monotonicClock() - lastInteractionMs) < it.passOutProtectionMs
-                    } else {
-                        true
-                    }
+        private fun autoPlayEnabled(): Boolean = preferences.appPreferences.playbackPreferences.autoPlayNext
+
+        /** Whether there was an interaction recently enough to assume someone is watching */
+        private fun withinProtectionWindow(): Boolean =
+            preferences.appPreferences.playbackPreferences.passOutProtectionMs.let {
+                it <= 0 || (monotonicClock() - lastInteractionMs) < it
             }
+
+        fun shouldAutoPlayNextUp(): Boolean =
+            autoPlayEnabled() &&
+                withinProtectionWindow() &&
+                state.value.sleepTimer != SleepTimer.EndOfVideo
+
+        private var sleepJob: Job? = null
+        private var sleepDeadlineMs = 0L
+
+        /** Pause playback later. Replaces the current timer, if any. */
+        fun setSleepTimer(sleepTimer: SleepTimer) {
+            Timber.d("Setting sleep timer to %s", sleepTimer)
+            sleepJob?.cancel()
+            sleepJob =
+                when (sleepTimer) {
+                    SleepTimer.Off -> {
+                        null
+                    }
+
+                    is SleepTimer.After -> {
+                        val deadline = monotonicClock() + sleepTimer.duration.inWholeMilliseconds
+                        sleepDeadlineMs = deadline
+                        viewModelScope.launchDefault {
+                            // The delay may not count time the device spent asleep
+                            while (monotonicClock() < deadline) delay(deadline - monotonicClock())
+                            playlistMutex.withLock { expireSleepTimer() }
+                        }
+                    }
+
+                    SleepTimer.EndOfVideo -> {
+                        viewModelScope.launchDefault {
+                            playlistMutex.withLock {
+                                if (transition.get() == null && onMain { player.playbackState } == Player.STATE_ENDED) {
+                                    expireSleepTimer()
+                                } else {
+                                    // It could be counting down to the next item
+                                    _state.update { it.copy(nextUp = null, stillWatching = false) }
+                                }
+                            }
+                        }
+                    }
+                }
+            _state.update { it.copy(sleepTimer = sleepTimer) }
+        }
+
+        /** How long until the sleep timer pauses playback, if it is set to a time */
+        fun sleepTimeLeft(): Duration? =
+            if (state.value.sleepTimer is SleepTimer.After) {
+                (sleepDeadlineMs - monotonicClock()).coerceAtLeast(0L).milliseconds
+            } else {
+                null
+            }
+
+        /** Only call while holding [playlistMutex], so that nothing is about to show or play the next item */
+        private suspend fun expireSleepTimer() {
+            Timber.i("Sleep timer expired")
+            onMain {
+                playerFactory.sleepExpired = true
+                player.pause()
+            }
+            _state.update { it.copy(sleepTimer = SleepTimer.Off, nextUp = null, stillWatching = false) }
+        }
+
+        override fun onPlayWhenReadyChanged(
+            playWhenReady: Boolean,
+            reason: Int,
+        ) {
+            // Resumed without a key press, for example from a phone
+            if (playWhenReady) playerFactory.sleepExpired = false
+        }
+
+        /** The remembered speed of the item being started, until the player is able to change speed */
+        private var pendingSpeed: Float? = null
+        private var speedSaveJob: Job? = null
+
+        /** Where to remember the speed for an item, or null if it shouldn't be */
+        private fun speedKey(playlistItem: PlaylistItem): String? {
+            val item = playlistItem.item
+            if (playlistItem is PlaylistItem.Intro || item.type != BaseItemKind.EPISODE) return null
+            val userId = serverRepository.currentUser?.id ?: return null
+            return item.data.seriesId?.let { "speed.$userId.$it" }
+        }
+
+        private suspend fun getStoredSpeed(playlistItem: PlaylistItem): Float? =
+            try {
+                speedKey(playlistItem)
+                    ?.let { keyValueService.get<Float>(it).first() }
+                    ?.takeIf { it != 1f && it in playbackSpeedOptions }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Timber.w(ex, "Could not get the playback speed")
+                null
+            }
+
+        /** Change the speed of the current item and remember it for the other episodes of its series */
+        fun setPlaybackSpeed(speed: Float) {
+            pendingSpeed = null
+            player.setPlaybackSpeed(speed)
+            _state.update { it.copy(playbackSpeed = speed) }
+            val key = speedKey(currentItem) ?: return
+            val previousSave = speedSaveJob
+            speedSaveJob =
+                viewModelScope.launchIO {
+                    previousSave?.join()
+                    if (speed == 1f) keyValueService.remove(key) else keyValueService.save(key, speed)
+                }
+        }
+
+        /**
+         * Only call on the main thread
+         *
+         * @param itemId the item that is able to change speed, which may no longer be the current one
+         */
+        private fun applyPendingSpeed(itemId: UUID) {
+            val speed = pendingSpeed ?: return
+            if (state.value.currentPlayback?.itemId != itemId) return
+            pendingSpeed = null
+            Timber.d("Applying remembered speed %s", speed)
+            player.setPlaybackSpeed(speed)
+            _state.update { it.copy(playbackSpeed = speed) }
+            viewModelScope.launchIO {
+                showToast(
+                    context,
+                    context.getString(R.string.avrana_playing_at_speed, formatPlaybackSpeed(speed)),
+                    Toast.LENGTH_SHORT,
+                )
+            }
+        }
 
         /**
          * Play the next item. Calling this twice moves two items, see [autoAdvance] for when an item has finished
@@ -1463,7 +1614,9 @@ class PlaybackViewModel
             viewModelScope.launchDefault {
                 playlistMutex.withLock {
                     val state = state.value
-                    if (transition.get() != null || state.currentPlaylistItem?.id != fromItemId) {
+                    if (playerFactory.sleepExpired) {
+                        Timber.v("Sleep timer expired, not advancing")
+                    } else if (transition.get() != null || state.currentPlaylistItem?.id != fromItemId) {
                         Timber.v("Already moved on from %s", fromItemId)
                     } else if (state.hasNext) {
                         startTransition(state.playlistIndex + 1)
@@ -1499,7 +1652,7 @@ class PlaybackViewModel
             val token = Any()
             transition.set(token)
             val item = state.value.playlist.items[index]
-            _state.update { it.copy(nextUp = null, playlistIndex = index) }
+            _state.update { it.copy(nextUp = null, stillWatching = false, playlistIndex = index) }
             playlistJob?.cancel()
             playlistJob =
                 viewModelScope.launchDefault {
@@ -1539,7 +1692,7 @@ class PlaybackViewModel
         }
 
         suspend fun cancelUpNextEpisode() {
-            _state.update { it.copy(nextUp = null) }
+            _state.update { it.copy(nextUp = null, stillWatching = false) }
         }
 
         fun playItemInPlaylist(item: BaseItem) {
@@ -1609,10 +1762,7 @@ class PlaybackViewModel
                     enableDirectStream = false,
                 )
             if (error != null) throw NoStreamException(error)
-            onMain {
-                player.prepare()
-                player.play()
-            }
+            onMain { prepareAndPlay() }
         }
 
         /**
@@ -1641,6 +1791,7 @@ class PlaybackViewModel
 
         fun release() {
             Timber.v("release")
+            setSleepTimer(SleepTimer.Off)
             disconnectPlayer()
             activityListener = null
         }
@@ -1677,6 +1828,8 @@ class PlaybackViewModel
 
         private suspend fun handlePlaystateRequest(request: PlaystateRequest) =
             withContext(WholphinDispatchers.Main) {
+                // Someone is there, even if not using the remote
+                if (request.command != PlaystateCommand.PAUSE) playerFactory.sleepExpired = false
                 when (request.command) {
                     PlaystateCommand.STOP -> {
                         release()
@@ -1737,6 +1890,7 @@ class PlaybackViewModel
             decoderName: String,
             type: MediaType,
         ) {
+            val itemId = state.value.currentPlayback?.itemId
             viewModelScope.launchDefault {
                 val codecInfo =
                     MediaCodecList(MediaCodecList.ALL_CODECS)
@@ -1759,6 +1913,8 @@ class PlaybackViewModel
                         else -> throw IllegalArgumentException("Unsupported type: $type")
                     }
                 }
+                // Without a decoder, the audio is passed through and can't change speed
+                if (type == MediaType.AUDIO && itemId != null) onMain { applyPendingSpeed(itemId) }
             }
         }
 
