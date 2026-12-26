@@ -52,6 +52,7 @@ import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.KeyValueService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.NextSeasonOfferService
 import com.github.damontecres.wholphin.services.PlayerFactory
 import com.github.damontecres.wholphin.services.PlaylistCreationResult
 import com.github.damontecres.wholphin.services.PlaylistCreator
@@ -164,6 +165,7 @@ class PlaybackViewModel
         private val screensaverService: ScreensaverService,
         private val musicService: MusicService,
         private val keyValueService: KeyValueService,
+        private val nextSeasonOfferService: NextSeasonOfferService,
         @Assisted private val destination: Destination,
     ) : ViewModel(),
         Player.Listener,
@@ -1300,6 +1302,10 @@ class PlaybackViewModel
 
                     null -> {
                         Timber.v("No next up")
+                        // Only starts a lookup, which goes on after this page is closed
+                        (state.currentPlaylistItem as? PlaylistItem.Media)?.let {
+                            nextSeasonOfferService.onEpisodeFinished(it.item)
+                        }
                         navigationManager.goBack()
                     }
                 }

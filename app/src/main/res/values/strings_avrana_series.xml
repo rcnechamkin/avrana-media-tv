@@ -2,4 +2,7 @@
 <!-- Avrana Media series pages (not translated). -->
 <resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="avrana_story_so_far">Story so far</string>
+    <string name="avrana_next_season_offer">Season %1$d isn\'t in the library yet. Request it?</string>
+    <string name="avrana_next_season_request">Request</string>
+    <string name="avrana_next_season_not_now">Not now</string>
 </resources>

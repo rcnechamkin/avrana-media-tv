@@ -43,6 +43,7 @@ import com.github.damontecres.wholphin.services.IntentResult
 import com.github.damontecres.wholphin.services.IntentService
 import com.github.damontecres.wholphin.services.LatestNextUpSchedulerService
 import com.github.damontecres.wholphin.services.NavigationManager
+import com.github.damontecres.wholphin.services.NextSeasonOfferService
 import com.github.damontecres.wholphin.services.PlaybackLifecycleObserver
 import com.github.damontecres.wholphin.services.RefreshRateService
 import com.github.damontecres.wholphin.services.ScreensaverService
@@ -59,6 +60,7 @@ import com.github.damontecres.wholphin.ui.CoilConfig
 import com.github.damontecres.wholphin.ui.LocalImageUrlService
 import com.github.damontecres.wholphin.ui.collectLatestIn
 import com.github.damontecres.wholphin.ui.components.LoadingPage
+import com.github.damontecres.wholphin.ui.components.NextSeasonOfferDialog
 import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.playback.PlayExternalViewModel
@@ -117,6 +119,9 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var updateChecker: UpdateChecker
+
+    @Inject
+    lateinit var nextSeasonOfferService: NextSeasonOfferService
 
     @Inject
     lateinit var playbackLifecycleObserver: PlaybackLifecycleObserver
@@ -321,6 +326,15 @@ class MainActivity : AppCompatActivity() {
                                                 )
                                             }
                                         }
+                                        NextSeasonOfferDialog(
+                                            service = nextSeasonOfferService,
+                                            canShow =
+                                                pendingUpdate == null &&
+                                                    !showInstallUpdate &&
+                                                    setupNavigationManager.backStack.lastOrNull() is SetupDestination.AppContent &&
+                                                    !navigationManager.backStack.lastOrNull().isPlayback,
+                                            navigateTo = navigationManager::navigateTo,
+                                        )
                                     }
                                 }
                             }

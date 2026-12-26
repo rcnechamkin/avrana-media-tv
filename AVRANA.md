@@ -48,6 +48,9 @@ All branding is a product flavor with its own source set, so upstream files are 
   Nothing is loaded until the page is opened, and picks are only kept in memory for the signed-in user.
 - "Story so far" after the buttons of the focused episode on a season page (`Recap.kt`): the overviews of the last five earlier
   episodes the user has watched. It is hidden if there are none, and the previous season is only loaded if needed.
+- Next-season offer (`NextSeasonOfferService.kt`): after the last episode the library has, a dialog offers to request the next
+  season if Seerr lists one that is neither available nor requested, and the member may request. The lookup runs after
+  playback has closed, gives up silently after 5 seconds, and "Not now" holds until the app is restarted.
 - `avrana/`: the asset generator and the APK signing script; this file.
 
 Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the

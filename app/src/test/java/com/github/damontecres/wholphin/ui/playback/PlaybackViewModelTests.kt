@@ -29,6 +29,7 @@ import com.github.damontecres.wholphin.services.KeyValueService
 import com.github.damontecres.wholphin.services.MusicService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.PlayerCreation
+import com.github.damontecres.wholphin.services.NextSeasonOfferService
 import com.github.damontecres.wholphin.services.PlayerFactory
 import com.github.damontecres.wholphin.services.PlaylistCreationResult
 import com.github.damontecres.wholphin.services.PlaylistCreator
@@ -122,6 +123,7 @@ class PlaybackViewModelTests {
     private val mockImageUrlService = mockk<ImageUrlService>(relaxed = true)
     private val mockScreensaverService = mockk<ScreensaverService>(relaxed = true)
     private val mockMusicService = mockk<MusicService>(relaxed = true)
+    private val mockNextSeasonOfferService = mockk<NextSeasonOfferService>(relaxed = true)
 
     private val keyValueService = KeyValueService(InMemoryPreferences())
     private var sleepExpired = false
@@ -152,6 +154,7 @@ class PlaybackViewModelTests {
             screensaverService = mockScreensaverService,
             musicService = mockMusicService,
             keyValueService = keyValueService,
+            nextSeasonOfferService = mockNextSeasonOfferService,
             destination = destination,
         )
 
@@ -941,6 +944,12 @@ class PlaybackViewModelTests {
                 Assert.assertFalse(state.hasNext)
             }
             verify(exactly = 1) { mockNavigationManager.goBack() }
+            // Only the last item is reported, before leaving
+            verify(exactly = 1) { mockNextSeasonOfferService.onEpisodeFinished(any()) }
+            verifyOrder {
+                mockNextSeasonOfferService.onEpisodeFinished(playlistItems.items.last().item)
+                mockNavigationManager.goBack()
+            }
         }
 
     @Test
