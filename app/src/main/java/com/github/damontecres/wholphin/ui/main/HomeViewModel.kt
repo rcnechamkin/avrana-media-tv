@@ -35,6 +35,7 @@ import com.github.damontecres.wholphin.util.ExceptionHandler
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.ServerConnection
+import com.github.damontecres.wholphin.util.StepTimer
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.isServerUnreachable
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -187,12 +188,14 @@ class HomeViewModel
             settings: HomePageResolvedSettings,
         ) {
             Timber.i("Starting loadHomeRows")
+            val timer = StepTimer()
             try {
                 val preferences = userPreferencesService.getCurrent()
                 val prefs = preferences.appPreferences.homePagePreferences
 
                 val libraries =
                     navDrawerService.getAllUserLibraries(userDto.id, userDto.tvAccess)
+                timer.step("libraries")
 
                 val state = state.value
 
@@ -227,53 +230,60 @@ class HomeViewModel
                     val deferred =
                         settings.rows
                             .map { row ->
-                                async(WholphinDispatchers.IO) {
-                                    semaphore.withPermit {
-                                        Timber.v("Fetching row: %s", row)
-                                        try {
-                                            homeDataService.fetchDataForRow(
-                                                row = row.config,
-                                                scope = viewModelScope,
-                                                prefs = prefs,
-                                                userDto = userDto,
-                                                libraries = libraries,
-                                                limit = prefs.maxItemsPerRow,
-                                                isRefresh = refresh,
+                                val fetch: suspend () -> HomeRowLoadingState = {
+                                    Timber.v("Fetching row: %s", row)
+                                    try {
+                                        homeDataService.fetchDataForRow(
+                                            row = row.config,
+                                            scope = viewModelScope,
+                                            prefs = prefs,
+                                            userDto = userDto,
+                                            libraries = libraries,
+                                            limit = prefs.maxItemsPerRow,
+                                            isRefresh = refresh,
+                                        )
+                                    } catch (ex: CancellationException) {
+                                        throw ex
+                                    } catch (ex: InvalidStatusException) {
+                                        if (ex.status == 404) {
+                                            Timber.w(ex, "404 on row %s", row)
+                                            HomeRowLoadingState.Success(
+                                                row.title,
+                                                emptyList(),
                                             )
-                                        } catch (ex: CancellationException) {
-                                            throw ex
-                                        } catch (ex: InvalidStatusException) {
-                                            if (ex.status == 404) {
-                                                Timber.w(ex, "404 on row %s", row)
-                                                HomeRowLoadingState.Success(
-                                                    row.title,
-                                                    emptyList(),
-                                                )
-                                            } else {
-                                                Timber.e(
-                                                    ex,
-                                                    "Error %s on row %s",
-                                                    ex.status,
-                                                    row,
-                                                )
-                                                HomeRowLoadingState.Error(
-                                                    row.title,
-                                                    exception = ex,
-                                                )
-                                            }
-                                        } catch (ex: Exception) {
-                                            Timber.e(ex, "Error on row %s", row)
+                                        } else {
+                                            Timber.e(
+                                                ex,
+                                                "Error %s on row %s",
+                                                ex.status,
+                                                row,
+                                            )
                                             HomeRowLoadingState.Error(
                                                 row.title,
                                                 exception = ex,
                                             )
                                         }
+                                    } catch (ex: Exception) {
+                                        Timber.e(ex, "Error on row %s", row)
+                                        HomeRowLoadingState.Error(
+                                            row.title,
+                                            exception = ex,
+                                        )
+                                    }
+                                }
+                                async(WholphinDispatchers.IO) {
+                                    if (row.config is HomeRowConfig.AvranaRequestedAvailable) {
+                                        // Waits for the Seerr sign-in, which must not hold up the others
+                                        fetch()
+                                    } else {
+                                        semaphore.withPermit { fetch() }
                                     }
                                 }
                             }
 
                     // Replace rows as they complete
                     val remaining = deferred.withIndex().toMutableList()
+                    var firstRow = true
                     while (remaining.isNotEmpty()) {
                         val (rowIndex, rowData) =
                             select {
@@ -285,6 +295,8 @@ class HomeViewModel
                             }
                         Timber.v("Got row data index=%s", rowIndex)
                         remaining.removeIf { it.index == rowIndex }
+                        if (firstRow) timer.step("first row")
+                        firstRow = false
                         val failure = (rowData as? HomeRowLoadingState.Error)?.exception?.takeIf { it.isServerUnreachable }
                         if (failure != null) {
                             unreachable = failure
@@ -311,7 +323,8 @@ class HomeViewModel
                         )
                     }
                 }
-                Timber.d("Home page load complete")
+                timer.step("other rows")
+                Timber.i("Home timing: %s rows, %s", settings.rows.size, timer)
                 unreachable?.let(serverRepository::reportFailure)
                 if (unreachable == null) {
                     savedStateStore.saveHome(userDto.id, settings.rows.map { it.config }.zip(_state.value.homeRows))
@@ -420,6 +433,12 @@ data class HomeState(
             )
     }
 }
+
+/** Whether the page is shown with something in it, be it from last time or from the server */
+internal val HomeState.isDrawn: Boolean
+    get() =
+        loadingState == LoadingState.Success &&
+            homeRows.any { it is HomeRowLoadingState.Success && it.items.isNotEmpty() }
 
 /**
  * Whether a row is a "is watching" type

@@ -33,6 +33,12 @@ All branding is a product flavor with its own source set, so upstream files are 
 - Playback (`PlaybackViewModel.kt`): "Still watching?" once a video has ended and pass-out protection has run out; a sleep
   timer in the playback settings (`PlayerFactory.sleepExpired` stays set until someone presses a key, and nothing starts
   by itself meanwhile); and the speed of a series is remembered per user in `KeyValueService` (`speed.<user>.<series>`).
+- Faster start: home settings load during the check for the server plugin and wait for it only if nothing else is saved
+  (`ServerRepository.awaitServerPluginInstalled`); `NavDrawerService.getAllUserLibraries` shares one answer for 30 seconds
+  (`refresh = true` asks again); the Seerr row doesn't take one of the four places for loading rows.
+- Measurements, in the log at INFO and without titles, ids or addresses (`util/StartTiming.kt`): "Session timing",
+  "Home timing", "Playback timing" and "First frame after" (ExoPlayer only). Android's own "Fully drawn" is reported when
+  the home page first shows a row.
 - `avrana/`: the asset generator and the APK signing script; this file.
 
 Internal identifiers stay upstream's on purpose: the Kotlin package `com.github.damontecres.wholphin`, the

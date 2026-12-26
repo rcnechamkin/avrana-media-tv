@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.main
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
@@ -29,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -95,12 +97,16 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.ui.util.ScrollToTopBringIntoViewSpec
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
+import com.github.damontecres.wholphin.util.Once
 import com.github.damontecres.wholphin.util.ServerConnection
 import kotlin.time.Duration
 import kotlinx.coroutines.delay
 import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.BaseItemKind
 import timber.log.Timber
+
+/** Avrana: the system measures the start of the app until this is reported, which only makes sense once per process */
+private val fullyDrawn = Once()
 
 @Composable
 fun HomePage(
@@ -118,6 +124,16 @@ fun HomePage(
     val refreshing = state.refreshState
     val homeRows = state.homeRows
     val connection by viewModel.connection.collectAsState()
+
+    val activity = LocalActivity.current
+    val isDrawn = state.isDrawn
+    LaunchedEffect(isDrawn) {
+        if (isDrawn) {
+            // Not before the frame that shows it
+            withFrameNanos { }
+            fullyDrawn.run { activity?.reportFullyDrawn() }
+        }
+    }
 
     when (val state = loading) {
         is LoadingState.Error -> {

@@ -95,6 +95,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import timber.log.Timber
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -1614,5 +1615,42 @@ class PlaybackViewModelTests {
                     .asMap()
                     .isEmpty(),
             )
+        }
+
+    @Test
+    fun `The first frame of each video is logged without telling what is played`() =
+        runTest(testDispatcher) {
+            val messages = mutableListOf<String>()
+            val tree =
+                object : Timber.Tree() {
+                    override fun log(
+                        priority: Int,
+                        tag: String?,
+                        message: String,
+                        t: Throwable?,
+                    ) {
+                        messages.add(message)
+                    }
+                }
+            Timber.plant(tree)
+            try {
+                setupForPlaylist()
+                val viewModel = createViewModel(Destination.PlaybackList(playlist.id))
+                viewModel.onRenderedFirstFrame()
+                viewModel.onRenderedFirstFrame()
+                viewModel.playNextUp()
+                testScheduler.advanceUntilIdle()
+                viewModel.onRenderedFirstFrame()
+            } finally {
+                Timber.uproot(tree)
+            }
+            val firstFrames = messages.filter { it.startsWith("First frame") }
+            val expected = Regex("First frame after \\d+ ms: backend=EXO_PLAYER, method=(DirectPlay|DIRECT_PLAY)")
+            Assert.assertEquals(2, firstFrames.size)
+            Assert.assertTrue(firstFrames.toString(), firstFrames.all { expected.matches(it) })
+            val timings = messages.filter { it.startsWith("Playback timing") }
+            val steps = Regex("Playback timing: (source|player|tracks|stream|prepare) \\d+ ms.*, total \\d+ ms")
+            Assert.assertEquals(2, timings.size)
+            Assert.assertTrue(timings.toString(), timings.all { steps.matches(it) })
         }
 }

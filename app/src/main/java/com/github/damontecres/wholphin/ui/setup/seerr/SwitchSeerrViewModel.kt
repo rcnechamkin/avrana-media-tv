@@ -41,11 +41,13 @@ class SwitchSeerrViewModel
         val state: StateFlow<SwitchSeerrState> = _state
 
         init {
-            if (serverRepository.serverPluginInstalled.value) {
+            if (serverRepository.serverPluginInstalled.value != false) {
                 viewModelScope.launchIO {
                     try {
-                        serverPluginApi.fetchSeerrSettings()?.serverUrl?.let { serverUrl ->
-                            _state.update { it.copy(initialUrl = serverUrl) }
+                        if (serverRepository.awaitServerPluginInstalled()) {
+                            serverPluginApi.fetchSeerrSettings()?.serverUrl?.let { serverUrl ->
+                                _state.update { it.copy(initialUrl = serverUrl) }
+                            }
                         }
                     } catch (ex: Exception) {
                         Timber.e(ex, "Error fetching seerr settings")

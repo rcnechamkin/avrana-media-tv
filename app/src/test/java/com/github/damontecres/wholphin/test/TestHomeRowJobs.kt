@@ -18,8 +18,10 @@ import com.github.damontecres.wholphin.services.SavedHome
 import com.github.damontecres.wholphin.services.SavedHomeRow
 import com.github.damontecres.wholphin.services.SavedStateStore
 import com.github.damontecres.wholphin.services.UserPreferencesService
+import com.github.damontecres.wholphin.ui.main.HomeState
 import com.github.damontecres.wholphin.ui.main.HomeViewModel
 import com.github.damontecres.wholphin.ui.main.closestShownRow
+import com.github.damontecres.wholphin.ui.main.isDrawn
 import com.github.damontecres.wholphin.ui.util.EmptyStringProvider
 import com.github.damontecres.wholphin.util.HomeRowLoadingState
 import com.github.damontecres.wholphin.util.LoadingState
@@ -296,6 +298,41 @@ class TestHomeRowJobs {
             runCurrent()
             assertTrue(viewModel.state.value.homeRows.isEmpty())
         }
+
+    @Test
+    fun waitingForSeerrDelaysNoOtherRow() =
+        runTest(dispatcher) {
+            runCurrent()
+            val filled = HomeRowLoadingState.Success(EmptyStringProvider, listOf(item))
+            coEvery { data.fetchDataForRow(any(), any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                delay(if (firstArg<HomeRowConfig>() is HomeRowConfig.AvranaRequestedAvailable) 15_000 else 1_000)
+                filled
+            }
+            // As many as may load at the same time, followed by the others
+            val configs = List(4) { HomeRowConfig.AvranaRequestedAvailable() } + List(8) { rowConfig }
+            val rows = configs.mapIndexed { index, config -> HomeRowConfigDisplay(index, EmptyStringProvider, config) }
+            launch { viewModel.loadHomeRows(user, HomePageResolvedSettings(userId, HomePageSettingsSource.LOCAL, rows)) }
+
+            // Still only four of the others at a time
+            advanceTimeBy(1_001)
+            assertEquals(4, viewModel.state.value.homeRows.count { it is HomeRowLoadingState.Success })
+            advanceTimeBy(1_000)
+            val states = viewModel.state.value.homeRows
+            assertTrue(states.take(4).all { it is HomeRowLoadingState.Pending })
+            assertTrue(states.drop(4).all { it is HomeRowLoadingState.Success })
+            advanceUntilIdle()
+            assertTrue(viewModel.state.value.homeRows.all { it is HomeRowLoadingState.Success })
+        }
+
+    @Test
+    fun homeIsDrawnOnceARowHasItems() {
+        val filled = HomeRowLoadingState.Success(EmptyStringProvider, listOf(item))
+        val pending = HomeRowLoadingState.Pending(EmptyStringProvider)
+        assertFalse(HomeState.EMPTY.isDrawn)
+        assertFalse(HomeState.EMPTY.copy(loadingState = LoadingState.Loading, homeRows = listOf(pending, filled)).isDrawn)
+        assertFalse(HomeState.EMPTY.copy(loadingState = LoadingState.Success, homeRows = listOf(dummyRowState)).isDrawn)
+        assertTrue(HomeState.EMPTY.copy(loadingState = LoadingState.Success, homeRows = listOf(dummyRowState, filled)).isDrawn)
+    }
 
     @Test
     fun focusMovesToTheClosestRowWithItems() {

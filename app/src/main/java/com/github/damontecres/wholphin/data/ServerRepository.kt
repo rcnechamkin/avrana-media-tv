@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.services.SavedStateStore
 import com.github.damontecres.wholphin.services.hilt.IoDispatcher
 import com.github.damontecres.wholphin.util.ServerConnection
+import com.github.damontecres.wholphin.util.StepTimer
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.isServerUnreachable
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -19,6 +20,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -81,7 +84,11 @@ class ServerRepository
                         }
                     }
 
-        val serverPluginInstalled = MutableStateFlow<Boolean>(false)
+        /** Whether the server has the companion plugin, or null while that isn't known yet */
+        val serverPluginInstalled = MutableStateFlow<Boolean?>(null)
+
+        /** Avrana: whether the server has the companion plugin, waiting for its answer if necessary */
+        suspend fun awaitServerPluginInstalled(): Boolean = serverPluginInstalled.filterNotNull().first()
 
         private val _connection = MutableStateFlow(ServerConnection.CONNECTED)
 
@@ -271,6 +278,7 @@ class ServerRepository
          * Does not check if auto sign-in is enabled, but does check if the user profile is protected
          */
         suspend fun restoreLastSession(): RestoredSession {
+            val timer = StepTimer()
             val recentServer = mostRecentServerProvider.get()
             Timber.d("restoreLastSession: recentServer=%s", recentServer)
             val result =
@@ -309,6 +317,8 @@ class ServerRepository
                         }
                     }
                 }
+            timer.step("restore")
+            Timber.i("Session timing: %s", timer)
             return result
         }
 

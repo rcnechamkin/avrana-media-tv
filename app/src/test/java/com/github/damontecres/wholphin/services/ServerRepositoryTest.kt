@@ -33,6 +33,7 @@ import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -174,6 +175,17 @@ class ServerRepositoryTest {
         }
         Assert.assertNotNull(serverRepository.currentUser)
     }
+
+    @Test
+    fun `Whether the plugin is installed is unknown until it was checked`() =
+        runTest(testDispatcher) {
+            val repository = create()
+            val answer = async { repository.awaitServerPluginInstalled() }
+            testScheduler.advanceUntilIdle()
+            Assert.assertFalse(answer.isCompleted)
+            repository.serverPluginInstalled.value = false
+            Assert.assertFalse(answer.await())
+        }
 
     @Test
     fun `Test overriding state`() {

@@ -71,8 +71,10 @@ import com.github.damontecres.wholphin.ui.seekBack
 import com.github.damontecres.wholphin.ui.seekForward
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.ExceptionHandler
+import com.github.damontecres.wholphin.util.FirstFrameTimer
 import com.github.damontecres.wholphin.util.LoadingState
 import com.github.damontecres.wholphin.util.PlaybackItemState
+import com.github.damontecres.wholphin.util.StepTimer
 import com.github.damontecres.wholphin.util.TrackActivityPlaybackListener
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.checkForSupport
@@ -188,6 +190,8 @@ class PlaybackViewModel
          * Set while holding [playlistMutex] and before the index changes; cleared by the job that owns it.
          */
         private val transition = AtomicReference<Any?>(null)
+
+        private val firstFrameTimer = FirstFrameTimer()
 
         val controllerViewState =
             ControllerViewState(
@@ -540,6 +544,8 @@ class PlaybackViewModel
                     }
 
                 Timber.i("Playing ${item.id}")
+                firstFrameTimer.start()
+                val timer = StepTimer()
 
                 // New item, so we can clear the media segment tracker & subtitle cues
                 resetSegmentState()
@@ -616,8 +622,10 @@ class PlaybackViewModel
                             SimpleVideoStream(it.index, isHdr, is4k)
                         }
 
+                timer.step("source")
                 // Create the correct player for the media
                 createPlayer(videoStream?.hdr == true, videoStream?.is4k == true)
+                timer.step("player")
 
                 val subtitleStreams = mediaSource?.let { getSubtitleStreams(mediaSource) }.orEmpty()
                 val audioStreams = mediaSource?.let { getAudioStreams(mediaSource) }.orEmpty()
@@ -692,6 +700,7 @@ class PlaybackViewModel
                     )
                 }
                 val storedSpeed = getStoredSpeed(playlistItem)
+                timer.step("tracks")
                 withContext(WholphinDispatchers.Main) {
                     player.setPlaybackSpeed(1f)
                     _state.update { it.copy(playbackSpeed = 1f) }
@@ -708,8 +717,12 @@ class PlaybackViewModel
                         )
                     // The player still has the previous item, so don't start that again
                     if (error != null) throw NoStreamException(error)
+                    timer.step("stream")
+                    firstFrameTimer.loaded()
                     prepareAndPlay()
                 }
+                timer.step("prepare")
+                Timber.i("Playback timing: %s", timer)
                 listenForSegments(item.id)
                 return@withContext true
             }
@@ -1226,6 +1239,18 @@ class PlaybackViewModel
                 }
                 viewModelScope.launchDefault { onPlaybackEnded(endedItemId) }
             }
+        }
+
+        // TODO MpvPlayer doesn't report its first frame, so only ExoPlayer is measured
+        override fun onRenderedFirstFrame() {
+            val time = firstFrameTimer.firstFrame() ?: return
+            val playback = state.value.currentPlayback
+            Timber.i(
+                "First frame after %s ms: backend=%s, method=%s",
+                time.inWholeMilliseconds,
+                playback?.backend,
+                playback?.playMethod,
+            )
         }
 
         private suspend fun onPlaybackEnded(endedItemId: UUID?) =

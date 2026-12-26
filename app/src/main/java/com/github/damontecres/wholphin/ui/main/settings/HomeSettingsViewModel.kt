@@ -95,7 +95,10 @@ class HomeSettingsViewModel
         private val _state = MutableStateFlow(HomePageSettingsState.EMPTY)
         val state: StateFlow<HomePageSettingsState> = _state
 
-        val serverPluginActive get() = serverRepository.serverPluginInstalled
+        val serverPluginActive: StateFlow<Boolean> =
+            serverRepository.serverPluginInstalled
+                .map { it == true }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, serverRepository.serverPluginInstalled.value == true)
         val currentUser
             get() =
                 serverRepository.currentUserFlow.filterNotNull().stateIn(
@@ -122,7 +125,7 @@ class HomeSettingsViewModel
             viewModelScope.launchIO {
                 val user = serverRepository.currentUser ?: return@launchIO
                 val userDto = serverRepository.currentUserDto ?: return@launchIO
-                val libraries = navDrawerService.getAllUserLibraries(userDto.id, userDto.tvAccess)
+                val libraries = navDrawerService.getAllUserLibraries(userDto.id, userDto.tvAccess, refresh = true)
                 val currentSettings =
                     homeSettingsService.currentSettings.first { it != HomePageResolvedSettings.EMPTY }
                 originalSettings = currentSettings.asHomePageSettings()
@@ -696,7 +699,7 @@ class HomeSettingsViewModel
                 val user = serverRepository.currentUser ?: return@launchIO
                 _state.update { it.copy(loading = LoadingState.Loading) }
                 val result =
-                    if (serverPluginActive.value) {
+                    if (serverRepository.awaitServerPluginInstalled()) {
                         try {
                             val settings =
                                 homeSettingsService.fetchSettingsFor(

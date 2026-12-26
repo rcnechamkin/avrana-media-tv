@@ -126,7 +126,7 @@ class HomeRowGridViewModel
                     val prefs = preferences.appPreferences.homePagePreferences
                     serverRepository.currentUserDto?.let { userDto ->
                         val libraries =
-                            navDrawerService.getAllUserLibraries(userDto.id, userDto.tvAccess)
+                            navDrawerService.getAllUserLibraries(userDto.id, userDto.tvAccess, refresh = true)
                         val result =
                             homeDataService.fetchDataForRow(
                                 row = rowConfig,

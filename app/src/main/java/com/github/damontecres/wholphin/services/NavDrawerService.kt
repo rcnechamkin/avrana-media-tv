@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.services
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import com.github.damontecres.wholphin.data.ServerPreferencesDao
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinUser
@@ -20,11 +21,15 @@ import com.github.damontecres.wholphin.util.supportedCollectionTypes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.ApiClient
@@ -38,6 +43,12 @@ import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+/** Long enough for everything that needs the libraries when the app starts */
+private val LIBRARIES_REUSE = 30.seconds
 
 /**
  * Gets the items to show in the nav drawer
@@ -58,7 +69,23 @@ class NavDrawerService
         private val _state = MutableStateFlow(NavDrawerItemState())
         val state: StateFlow<NavDrawerItemState> = _state
 
+        private val librariesLock = Any()
+        private var librariesRequest: LibrariesRequest? = null
+
+        @VisibleForTesting
+        internal var timeSource: TimeSource = TimeSource.Monotonic
+
         init {
+            // Whoever signs in next, even if it's the same user again, gets a fresh answer
+            serverRepository.current
+                .map { it?.user?.id }
+                .distinctUntilChanged()
+                .collectLatestIn(coroutineScope) { userId ->
+                    synchronized(librariesLock) {
+                        if (librariesRequest?.key?.userId != userId) librariesRequest = null
+                    }
+                }
+
             // Handle updating the nav drawer when the user changes
             combine(
                 serverRepository.currentUserFlow,
@@ -128,15 +155,60 @@ class NavDrawerService
 
         /**
          * Get all the libraries the user has access to
+         *
+         * Callers within a short time share one answer from the server, because the drawer and the home page both need it
+         * when the app starts.
+         *
+         * @param refresh whether to always ask the server
          */
         suspend fun getAllUserLibraries(
             userId: UUID,
             tvAccess: Boolean,
+            refresh: Boolean = false,
+        ): List<Library> {
+            val key = LibrariesKey(userId, tvAccess, serverRepository.currentServer?.id, serverRepository.reconnects.value)
+            val request =
+                synchronized(librariesLock) {
+                    librariesRequest?.takeIf { !refresh && it.key == key && it.isUsable }
+                        ?: LibrariesRequest(key).also { librariesRequest = it }
+                }
+            return request.libraries.await()
+        }
+
+        private data class LibrariesKey(
+            val userId: UUID,
+            val tvAccess: Boolean,
+            val serverId: UUID?,
+            val reconnects: Int,
+        )
+
+        /** Runs in the service's scope, because whoever asked first may be cancelled while others wait for the answer */
+        private inner class LibrariesRequest(
+            val key: LibrariesKey,
+        ) {
+            @Volatile
+            private var answered: TimeMark? = null
+
+            val libraries: Deferred<List<Library>> =
+                coroutineScope.async {
+                    fetchLibraries(key.userId, key.tvAccess).also { answered = timeSource.markNow() }
+                }
+
+            /** Still waiting for the server, or answered recently. A failure isn't kept. */
+            val isUsable: Boolean
+                get() = !libraries.isCancelled && answered?.let { it.elapsedNow() < LIBRARIES_REUSE } != false
+        }
+
+        private suspend fun CoroutineScope.fetchLibraries(
+            userId: UUID,
+            tvAccess: Boolean,
         ): List<Library> {
             val userViews =
-                api.userViewApi
-                    .getUserViews(userId = userId)
-                    .content.items
+                async {
+                    api.userViewApi
+                        .getUserViews(userId = userId)
+                        .content.items
+                }
             val recordingFolders =
                 if (tvAccess) {
                     try {
@@ -156,19 +228,18 @@ class NavDrawerService
                 } else {
                     emptySet()
                 }
-            val libraries =
-                userViews
-                    .filter { it.collectionType in supportedCollectionTypes || it.id in recordingFolders }
-                    .map {
-                        Library(
-                            itemId = it.id,
-                            name = it.name ?: "",
-                            type = it.type,
-                            collectionType = it.collectionType ?: CollectionType.UNKNOWN,
-                            isRecordingFolder = it.id in recordingFolders,
-                        )
-                    }
-            return libraries
+            return userViews
+                .await()
+                .filter { it.collectionType in supportedCollectionTypes || it.id in recordingFolders }
+                .map {
+                    Library(
+                        itemId = it.id,
+                        name = it.name ?: "",
+                        type = it.type,
+                        collectionType = it.collectionType ?: CollectionType.UNKNOWN,
+                        isRecordingFolder = it.id in recordingFolders,
+                    )
+                }
         }
 
         /**

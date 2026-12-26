@@ -22,6 +22,9 @@ import com.github.damontecres.wholphin.ui.util.ResStringProvider
 import com.github.damontecres.wholphin.ui.util.StringProvider
 import com.github.damontecres.wholphin.ui.util.StringStringProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -60,6 +63,7 @@ class HomeSettingsService
         private val serverPluginApi: ServerPluginApi,
         private val serverDao: JellyfinServerDao,
         private val keyValueService: KeyValueService,
+        private val savedStateStore: SavedStateStore,
     ) {
         /**
          * The current home page settings
@@ -194,10 +198,14 @@ class HomeSettingsService
             )
             val migrated = settings?.let { avranaAddRails(userId, resolvedSource, it) }
             return migrated?.let { settings ->
-                val resolvedRows =
-                    settings.rows.mapIndexed { index, config ->
-                        resolve(index, config)
-                    }
+                // The nav drawer keeps these up to date
+                val libraryNames =
+                    savedStateStore
+                        .getLibraries(userId)
+                        .orEmpty()
+                        .filter { it.name.isNotBlank() }
+                        .associate { it.itemId to it.name }
+                val resolvedRows = resolveAll(settings.rows, libraryNames)
                 HomePageResolvedSettings(userId, resolvedSource, resolvedRows)
             }
         }
@@ -247,7 +255,7 @@ class HomeSettingsService
                     }
             }
 
-            if (settings.second == null && serverRepository.serverPluginInstalled.value) {
+            if (settings.second == null && serverRepository.awaitServerPluginInstalled()) {
                 Timber.v("loadInOrder: plugin")
                 settings = HomePageSettingsSource.PLUGIN to
                     tryLoad {
@@ -264,10 +272,7 @@ class HomeSettingsService
             source: HomePageSettingsSource,
             settings: HomePageSettings,
         ) {
-            val resolvedRows =
-                settings.rows.mapIndexed { index, config ->
-                    resolve(index, config)
-                }
+            val resolvedRows = resolveAll(settings.rows)
             currentSettings.update { it.copy(rows = resolvedRows) }
             serverRepository.currentUser?.let { user ->
                 val toSave = user.updateConfig { it.copy(homeSettingsSource = source) }
@@ -525,11 +530,27 @@ class HomeSettingsService
         }
 
         /**
+         * Converts each row, in the same order, without waiting for one before starting the next
+         */
+        private suspend fun resolveAll(
+            rows: List<HomeRowConfig>,
+            libraryNames: Map<UUID, String> = emptyMap(),
+        ): List<HomeRowConfigDisplay> =
+            coroutineScope {
+                rows
+                    .mapIndexed { index, config -> async { resolve(index, config, libraryNames) } }
+                    .awaitAll()
+            }
+
+        /**
          * Converts a [HomeRowConfig] into [HomeRowConfigDisplay] for UI purposes
+         *
+         * @param libraryNames names that are already known, so that the server isn't asked for them
          */
         suspend fun resolve(
             id: Int,
             config: HomeRowConfig,
+            libraryNames: Map<UUID, String> = emptyMap(),
         ): HomeRowConfigDisplay =
             when (config) {
                 is HomeRowConfig.ByParent -> {
@@ -537,7 +558,7 @@ class HomeSettingsService
                         if (config.title != null) {
                             StringStringProvider(config.title)
                         } else {
-                            getItemName(null, config.parentId)
+                            getItemName(null, config.parentId, libraryNames)
                         }
                     HomeRowConfigDisplay(
                         id,
@@ -563,7 +584,7 @@ class HomeSettingsService
                 }
 
                 is HomeRowConfig.Genres -> {
-                    val title = getItemName(R.string.genres_in, config.parentId)
+                    val title = getItemName(R.string.genres_in, config.parentId, libraryNames)
                     HomeRowConfigDisplay(
                         id,
                         title,
@@ -572,7 +593,7 @@ class HomeSettingsService
                 }
 
                 is HomeRowConfig.Studios -> {
-                    val title = getItemName(R.string.studios_in, config.parentId)
+                    val title = getItemName(R.string.studios_in, config.parentId, libraryNames)
                     HomeRowConfigDisplay(
                         id,
                         title,
@@ -593,7 +614,7 @@ class HomeSettingsService
                 }
 
                 is HomeRowConfig.RecentlyAdded -> {
-                    val title = getItemName(R.string.recently_added_in, config.parentId)
+                    val title = getItemName(R.string.recently_added_in, config.parentId, libraryNames)
                     HomeRowConfigDisplay(
                         id,
                         title,
@@ -602,7 +623,7 @@ class HomeSettingsService
                 }
 
                 is HomeRowConfig.RecentlyReleased -> {
-                    val title = getItemName(R.string.recently_released_in, config.parentId)
+                    val title = getItemName(R.string.recently_released_in, config.parentId, libraryNames)
                     HomeRowConfigDisplay(
                         id,
                         title,
@@ -644,7 +665,7 @@ class HomeSettingsService
                 }
 
                 is HomeRowConfig.Suggestions -> {
-                    val title = getItemName(R.string.suggestions_for, config.parentId)
+                    val title = getItemName(R.string.suggestions_for, config.parentId, libraryNames)
                     HomeRowConfigDisplay(
                         id = id,
                         title = title,
@@ -676,14 +697,18 @@ class HomeSettingsService
         private suspend fun getItemName(
             @StringRes stringRes: Int?,
             itemId: UUID,
+            libraryNames: Map<UUID, String>,
             default: StringProvider = StringStringProvider(""),
         ): StringProvider =
             try {
-                api.libraryApi
-                    .getItem(
-                        userId = serverRepository.currentUser?.id,
-                        itemId = itemId,
-                    ).content.name
+                val name =
+                    libraryNames[itemId]
+                        ?: api.libraryApi
+                            .getItem(
+                                userId = serverRepository.currentUser?.id,
+                                itemId = itemId,
+                            ).content.name
+                name
                     ?.let {
                         if (stringRes == null) {
                             StringStringProvider(it)

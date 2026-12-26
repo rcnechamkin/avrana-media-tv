@@ -145,6 +145,7 @@ class TestHomeRowSamples {
                 serverPluginApi = mockk(),
                 serverDao = mockk(),
                 keyValueService = mockk(),
+                savedStateStore = mockk(),
             )
 
         val str = """{
