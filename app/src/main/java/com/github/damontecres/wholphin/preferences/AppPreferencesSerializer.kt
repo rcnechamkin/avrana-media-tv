@@ -42,6 +42,8 @@ class AppPreferencesSerializer
                                 skipBackOnResumeSeconds =
                                     AppPreference.SkipBackOnResume.defaultValue.seconds.inWholeMilliseconds
                                 maxBitrate = AppPreference.DEFAULT_BITRATE
+                                lowerQualityOnWeakConnection =
+                                    AppPreference.LowerQualityOnWeakConnection.defaultValue
                                 skipIntros = AppPreference.SkipIntros.defaultValue
                                 skipOutros = AppPreference.SkipOutros.defaultValue
                                 skipCommercials = AppPreference.SkipCommercials.defaultValue

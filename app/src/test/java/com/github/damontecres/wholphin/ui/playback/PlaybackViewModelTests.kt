@@ -16,7 +16,9 @@ import com.github.damontecres.wholphin.data.model.Playlist
 import com.github.damontecres.wholphin.data.model.PlaylistItem
 import com.github.damontecres.wholphin.data.model.SeriesTrackChoiceType
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
+import com.github.damontecres.wholphin.preferences.AppPreference
 import com.github.damontecres.wholphin.preferences.AppPreferences
+import com.github.damontecres.wholphin.preferences.AppPreferencesSerializer
 import com.github.damontecres.wholphin.preferences.PlaybackPreferences
 import com.github.damontecres.wholphin.preferences.ShowNextUpWhen
 import com.github.damontecres.wholphin.preferences.SkipSegmentBehavior
@@ -84,8 +86,10 @@ import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaSegmentDtoQueryResult
 import org.jellyfin.sdk.model.api.MediaSegmentType
+import org.jellyfin.sdk.model.api.MediaSourceInfo
 import org.jellyfin.sdk.model.api.MediaStreamType
 import org.jellyfin.sdk.model.api.PlaybackErrorCode
+import org.jellyfin.sdk.model.api.PlaybackInfoDto
 import org.jellyfin.sdk.model.api.PlaybackInfoResponse
 import org.jellyfin.sdk.model.extensions.inWholeTicks
 import org.jellyfin.sdk.model.extensions.ticks
@@ -1661,5 +1665,207 @@ class PlaybackViewModelTests {
             val steps = Regex("Playback timing: (source|player|tracks|stream|prepare) \\d+ ms.*, total \\d+ ms")
             Assert.assertEquals(2, timings.size)
             Assert.assertTrue(timings.toString(), timings.all { steps.matches(it) })
+        }
+
+    private val limit = 100 * AppPreference.MEGA_BIT
+    private val loweredLimit = 15 * AppPreference.MEGA_BIT
+    private val heavySource = mediaSource.copy(bitrate = 20 * AppPreference.MEGA_BIT.toInt())
+
+    private fun setHeavySource(source: MediaSourceInfo = heavySource) {
+        coEvery { mockMediaInfoApi.getPostedPlaybackInfo(any(), any()) } returns
+            successResponse(playbackInfo.copy(mediaSources = listOf(source)))
+    }
+
+    private suspend fun TestScope.createWeakConnectionViewModel(enabled: Boolean = true): PlaybackViewModel {
+        setHeavySource()
+        every { mockPlayer.playWhenReady } returns true
+        every { mockPlayer.currentPosition } returns 60_000
+        coEvery { mockStreamChoiceService.resolveSubtitleIndex(any(), any(), any(), any(), any()) } answers { arg(3) }
+        val viewModel =
+            createPlaylistViewModel {
+                maxBitrate = limit
+                lowerQualityOnWeakConnection = enabled
+            }
+        viewModel.monotonicClock = { testScheduler.currentTime }
+        viewModel.onPlaybackStateChanged(Player.STATE_READY)
+        clearMocks(mockPlayer, mockMediaInfoApi, answers = false)
+        return viewModel
+    }
+
+    private fun TestScope.stall(
+        viewModel: PlaybackViewModel,
+        times: Int = 3,
+        before: () -> Unit = {},
+    ) = repeat(times) {
+        before()
+        viewModel.onPlaybackStateChanged(Player.STATE_BUFFERING)
+        testScheduler.advanceTimeBy(1.seconds)
+        viewModel.onPlaybackStateChanged(Player.STATE_READY)
+        testScheduler.advanceTimeBy(5.seconds)
+    }
+
+    /** The bitrate of each request for a stream, in order */
+    private fun requestedBitrates(): List<Long> {
+        val requests = mutableListOf<PlaybackInfoDto>()
+        coVerify(atLeast = 0) { mockMediaInfoApi.getPostedPlaybackInfo(any(), capture(requests)) }
+        return requests.map { it.maxStreamingBitrate!!.toLong() }
+    }
+
+    @Test
+    fun `Stalls don't change the quality by default`() =
+        runTest(testDispatcher) {
+            Assert.assertFalse(AppPreferencesSerializer().defaultValue.playbackPreferences.lowerQualityOnWeakConnection)
+            val viewModel = createWeakConnectionViewModel(enabled = false)
+            stall(viewModel, times = 10)
+            viewModel.onPlaybackStateChanged(Player.STATE_BUFFERING)
+            testScheduler.advanceTimeBy(1.minutes)
+            Assert.assertEquals(emptyList<Long>(), requestedBitrates())
+        }
+
+    @Test
+    fun `Repeated stalls lower the quality once and keep the viewer's limit`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            stall(viewModel, times = 2)
+            Assert.assertEquals(emptyList<Long>(), requestedBitrates())
+            stall(viewModel, times = 10)
+            Assert.assertEquals(listOf(loweredLimit), requestedBitrates())
+            Assert.assertEquals(limit, viewModel.state.value.maxBitrate)
+            verify(exactly = 1) { mockPlayer.setMediaItem(any(), 60_000L) }
+            verify(exactly = 1) { Toast.makeText(any(), any<CharSequence>(), Toast.LENGTH_SHORT) }
+        }
+
+    @Test
+    fun `One long stall lowers the quality`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            viewModel.onPlaybackStateChanged(Player.STATE_BUFFERING)
+            testScheduler.advanceTimeBy(19.seconds)
+            Assert.assertEquals(emptyList<Long>(), requestedBitrates())
+            testScheduler.advanceTimeBy(2.seconds)
+            Assert.assertEquals(listOf(loweredLimit), requestedBitrates())
+        }
+
+    @Test
+    fun `Changing a track keeps the lowered quality and the next item starts at the viewer's limit`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            // The lowered stream is a conversion
+            setHeavySource(heavySource.copy(supportsDirectPlay = false, transcodingUrl = "/transcode"))
+            every { mockApi.createUrl(any(), any(), any(), any()) } returns videoStreamUrl
+            stall(viewModel)
+            viewModel.changeAudioStream(1)
+            testScheduler.advanceUntilIdle()
+            viewModel.changeSubtitleStream(2)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(List(3) { loweredLimit }, requestedBitrates())
+
+            viewModel.playNextUp()
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(List(3) { loweredLimit } + limit, requestedBitrates())
+
+            // Which can be lowered again
+            viewModel.onPlaybackStateChanged(Player.STATE_READY)
+            stall(viewModel)
+            Assert.assertEquals(List(3) { loweredLimit } + limit + loweredLimit, requestedBitrates())
+        }
+
+    @Test
+    fun `Choosing a bitrate replaces the lowered quality, also when it is the same limit`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            stall(viewModel)
+            viewModel.changeMaxBitrate(limit)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(loweredLimit, limit), requestedBitrates())
+
+            val chosen = 8 * AppPreference.MEGA_BIT
+            viewModel.changeMaxBitrate(chosen)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(chosen, viewModel.state.value.maxBitrate)
+            viewModel.onPlaybackStateChanged(Player.STATE_READY)
+            stall(viewModel)
+            Assert.assertEquals(listOf(loweredLimit, limit, chosen), requestedBitrates())
+        }
+
+    @Test
+    fun `Buffering that the viewer caused isn't a stall`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            val position = Player.PositionInfo(null, 0, null, null, 0, 0, 0, 0, 0)
+            stall(viewModel, times = 5) {
+                viewModel.onPositionDiscontinuity(position, position, Player.DISCONTINUITY_REASON_SEEK)
+            }
+            // Reconnecting
+            stall(viewModel, times = 5) { viewModel.onPlaybackStateChanged(Player.STATE_IDLE) }
+            every { mockPlayer.playWhenReady } returns false
+            stall(viewModel, times = 5)
+            Assert.assertEquals(emptyList<Long>(), requestedBitrates())
+
+            // The old video is still playing while the change is loading
+            every { mockPlayer.playWhenReady } returns true
+            val loaded = holdLoading(movie)
+            viewModel.changeMaxBitrate(50 * AppPreference.MEGA_BIT)
+            testScheduler.runCurrent()
+            stall(viewModel, times = 5)
+            loaded.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(50 * AppPreference.MEGA_BIT), requestedBitrates())
+        }
+
+    @Test
+    fun `Stalls before the first frame or while switching items are ignored`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            val loaded = holdLoading(movie2)
+            viewModel.playNextUp()
+            testScheduler.runCurrent()
+            stall(viewModel, times = 5)
+            loaded.complete(Unit)
+            testScheduler.runCurrent()
+            viewModel.onPlaybackStateChanged(Player.STATE_BUFFERING)
+            testScheduler.advanceTimeBy(1.minutes)
+            Assert.assertEquals(listOf(limit), requestedBitrates())
+        }
+
+    @Test
+    fun `Stalls of live TV are ignored`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            viewModel.updateCurrentPlayback { it?.copy(liveStreamId = "live") }
+            stall(viewModel, times = 5)
+            viewModel.updateCurrentPlayback {
+                it?.copy(liveStreamId = null, item = BaseItem(movie.copy(type = BaseItemKind.TV_CHANNEL)))
+            }
+            stall(viewModel, times = 5)
+            Assert.assertEquals(emptyList<Long>(), requestedBitrates())
+        }
+
+    @Test
+    fun `Playback carries on if lowering the quality fails`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            setPlaybackInfo(movie, playbackInfo.copy(errorCode = PlaybackErrorCode.NO_COMPATIBLE_STREAM))
+            stall(viewModel, times = 5)
+            Assert.assertEquals(listOf(loweredLimit), requestedBitrates())
+            Assert.assertEquals(LoadingState.Success, viewModel.state.value.loading)
+            verify(exactly = 0) { mockPlayer.setMediaItem(any(), any<Long>()) }
+            verify(exactly = 0) { mockPlayer.pause() }
+            verify(exactly = 0) { Toast.makeText(any(), any<CharSequence>(), any()) }
+        }
+
+    @Test
+    fun `A track chosen while the quality is being lowered wins`() =
+        runTest(testDispatcher) {
+            val viewModel = createWeakConnectionViewModel()
+            val loaded = holdLoading(movie)
+            stall(viewModel)
+            viewModel.changeAudioStream(1)
+            testScheduler.runCurrent()
+            loaded.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            Assert.assertEquals(listOf(loweredLimit, loweredLimit), requestedBitrates())
+            verify(exactly = 1) { mockPlayer.setMediaItem(any(), any<Long>()) }
+            Assert.assertEquals(1, viewModel.state.value.currentPlayback?.audioIndex)
         }
 }

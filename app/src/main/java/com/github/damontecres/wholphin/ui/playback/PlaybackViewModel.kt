@@ -92,6 +92,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
@@ -102,6 +103,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -265,6 +267,7 @@ class PlaybackViewModel
             error: LoadingState.Error,
             onRetry: suspend () -> Unit,
         ) {
+            stepDownJob?.cancel()
             if (this::player.isInitialized) onMain { player.pause() }
             retry = onRetry
             _state.update { it.copy(loading = error, nextUp = null, stillWatching = false) }
@@ -704,6 +707,7 @@ class PlaybackViewModel
                 val storedSpeed = getStoredSpeed(playlistItem)
                 timer.step("tracks")
                 withContext(WholphinDispatchers.Main) {
+                    resetAutomaticQuality()
                     player.setPlaybackSpeed(1f)
                     _state.update { it.copy(playbackSpeed = 1f) }
                     pendingSpeed = storedSpeed
@@ -738,6 +742,9 @@ class PlaybackViewModel
         /**
          * Change which streams (ie audio or subtitle) are active
          *
+         * @param maxBitrate the viewer's limit, [automaticMaxBitrate] applies on top of it
+         * @param automatic whether this is only an attempt to improve playback. It gives way to any other change, and
+         * what is playing carries on if it fails.
          * @return why the player was left as it was, or null if the streams were changed
          */
         @OptIn(UnstableApi::class)
@@ -750,9 +757,18 @@ class PlaybackViewModel
             enableDirectPlay: Boolean = !this.forceTranscoding,
             enableDirectStream: Boolean = !this.forceTranscoding,
             maxBitrate: Long = this.state.value.maxBitrate,
+            automatic: Boolean = false,
         ): LoadingState.Error? =
             withContext(WholphinDispatchers.IO) {
                 val itemId = item.id
+
+                if (!automatic) {
+                    stepDownJob?.cancel()
+                    streamChange = coroutineContext.job
+                    onMain { qualityPolicy.expectBuffering(monotonicClock()) }
+                }
+                val automaticMaxBitrate = this@PlaybackViewModel.automaticMaxBitrate
+                val effectiveMaxBitrate = minOf(maxBitrate, automaticMaxBitrate ?: maxBitrate)
 
                 trackChangeListener?.let { onMain { player.removeListener(it) } }
                 trackChangeListener = null
@@ -761,7 +777,8 @@ class PlaybackViewModel
                     if (currentPlayback.item.id == item.id &&
                         currentPlayback.playMethod == PlayMethod.DIRECT_PLAY &&
                         enableDirectPlay &&
-                        state.value.maxBitrate == maxBitrate
+                        state.value.maxBitrate == maxBitrate &&
+                        appliedAutomaticMaxBitrate == automaticMaxBitrate
                     ) {
                         val wasSuccessful =
                             changeStreamsDirectPlay(
@@ -774,7 +791,7 @@ class PlaybackViewModel
                 }
 
                 Timber.i(
-                    "changeStreams (%s): audioIndex=%s, subtitleIndex=%s, enableDirectPlay=%s, enableDirectStream=%s, positionMs=%s, maxBitrate=%s",
+                    "changeStreams (%s): audioIndex=%s, subtitleIndex=%s, enableDirectPlay=%s, enableDirectStream=%s, positionMs=%s, maxBitrate=%s, effectiveMaxBitrate=%s",
                     itemId,
                     audioIndex,
                     subtitleIndex,
@@ -782,6 +799,7 @@ class PlaybackViewModel
                     enableDirectStream,
                     positionMs,
                     maxBitrate,
+                    effectiveMaxBitrate,
                 )
                 _state.update { it.copy(maxBitrate = maxBitrate) }
 
@@ -805,7 +823,7 @@ class PlaybackViewModel
                                 subtitleStreamIndex = subtitleIndex,
                                 mediaSourceId = sourceId,
                                 alwaysBurnInSubtitleWhenTranscoding = false,
-                                maxStreamingBitrate = maxBitrate.toInt(),
+                                maxStreamingBitrate = effectiveMaxBitrate.toInt(),
                                 enableDirectPlay = enableDirectPlay,
                                 enableDirectStream = enableDirectStream,
                                 allowVideoStreamCopy = enableDirectStream,
@@ -817,7 +835,7 @@ class PlaybackViewModel
                 if (response.errorCode != null) {
                     Timber.e("Error in PostedPlaybackInfo: %s", response.errorCode)
                     val error = LoadingState.Error(context.getString(R.string.playback_error))
-                    _state.update { it.copy(loading = error) }
+                    if (!automatic) _state.update { it.copy(loading = error) }
                     return@withContext error
                 }
                 val source = response.mediaSources.firstOrNull()
@@ -851,7 +869,7 @@ class PlaybackViewModel
                             LoadingState.Error(
                                 "Unable to get media URL from the server. Do you have permission to view and/or transcode?",
                             )
-                        _state.update { it.copy(loading = error) }
+                        if (!automatic) _state.update { it.copy(loading = error) }
                         return@withContext error
                     }
                     val transcodeType =
@@ -960,9 +978,13 @@ class PlaybackViewModel
                                 currentPlayback = playback,
                             )
                         }
+                        // The old stream kept playing if the viewer isn't waiting for this one
+                        val startMs = if (automatic) player.currentPosition else positionMs
+                        qualityPolicy.expectBuffering(monotonicClock())
+                        appliedAutomaticMaxBitrate = automaticMaxBitrate
                         player.setMediaItem(
                             mediaItem,
-                            positionMs,
+                            startMs,
                         )
                         val onFailure: () -> Unit = {
                             if (player is MpvPlayer && externalSubtitle != null) {
@@ -975,7 +997,7 @@ class PlaybackViewModel
                                         sourceId = sourceId,
                                         audioIndex = audioIndex,
                                         subtitleIndex = subtitleIndex,
-                                        positionMs = positionMs,
+                                        positionMs = startMs,
                                         enableDirectPlay = false,
                                         enableDirectStream = true,
                                     )
@@ -1152,6 +1174,8 @@ class PlaybackViewModel
                 val currentPlayback = state.value.currentPlayback
                 if (currentPlayback != null) {
                     Timber.d("Changing bitrate to %s", newMaxBitrate)
+                    stepDownJob?.cancel()
+                    automaticMaxBitrate = null
                     changeStreams(
                         item = currentItem.item,
                         sourceId = currentPlayback.mediaSourceInfo.id,
@@ -1224,7 +1248,137 @@ class PlaybackViewModel
                 )
             }
 
+        private val qualityPolicy = QualityPolicy(AppPreference.bitrateValues)
+
+        /** Lowers the viewer's limit, but only for the current item */
+        @Volatile
+        private var automaticMaxBitrate: Long? = null
+
+        /** The [automaticMaxBitrate] that the current stream was requested with */
+        @Volatile
+        private var appliedAutomaticMaxBitrate: Long? = null
+
+        /** The last change of streams for any other reason than a weak connection */
+        @Volatile
+        private var streamChange: Job? = null
+
+        @Volatile
+        private var stepDownJob: Job? = null
+        private var stallJob: Job? = null
+
+        /** Only call on the main thread */
+        private fun resetAutomaticQuality() {
+            stepDownJob?.cancel()
+            stallJob?.cancel()
+            automaticMaxBitrate = null
+            appliedAutomaticMaxBitrate = null
+            qualityPolicy.reset()
+        }
+
+        private fun trackStalls(playbackState: Int) {
+            if (!preferences.appPreferences.playbackPreferences.lowerQualityOnWeakConnection) return
+            val now = monotonicClock()
+            when (playbackState) {
+                Player.STATE_BUFFERING -> {
+                    if (player.playWhenReady && canStepDown()) {
+                        qualityPolicy.onBuffering(now)
+                        if (qualityPolicy.isStalled) watchStall()
+                    }
+                }
+
+                Player.STATE_READY -> {
+                    qualityPolicy.onReady(now)
+                }
+
+                // Has to be prepared or moved before it plays again
+                else -> {
+                    qualityPolicy.expectBuffering(now)
+                }
+            }
+        }
+
+        /** Lower the quality now if playback stalled too often, or later if it doesn't recover in time */
+        private fun watchStall() {
+            stallJob?.cancel()
+            stallJob =
+                viewModelScope.launch(WholphinDispatchers.Main + ExceptionHandler()) {
+                    while (qualityPolicy.isStalled) {
+                        val remainingMs = qualityPolicy.remainingMs(monotonicClock())
+                        if (remainingMs <= 0) {
+                            stepDownQuality()
+                            break
+                        }
+                        delay(remainingMs)
+                    }
+                }
+        }
+
+        /** Not while something else is about to replace the stream, nor for live TV */
+        private fun canStepDown(): Boolean {
+            val playback = state.value.currentPlayback ?: return false
+            return transition.get() == null &&
+                streamChange?.isActive != true &&
+                playback.itemId == currentItem.id &&
+                playback.liveStreamId == null &&
+                playback.item.type !in liveTvKinds
+        }
+
+        private fun stepDownQuality() {
+            if (!canStepDown()) return
+            val playback = state.value.currentPlayback ?: return
+            val item = currentItem.item
+            val maxBitrate =
+                qualityPolicy.stepDown(
+                    nowMs = monotonicClock(),
+                    limit = state.value.maxBitrate,
+                    sourceBitrate = playback.mediaSourceInfo.bitrate,
+                ) ?: return
+            Timber.i("Weak connection, lowering bitrate to %s", maxBitrate)
+            automaticMaxBitrate = maxBitrate
+            stepDownJob =
+                viewModelScope.launchIO {
+                    val error =
+                        try {
+                            changeStreams(
+                                item = item,
+                                sourceId = playback.mediaSourceInfo.id,
+                                audioIndex = playback.audioIndex,
+                                subtitleIndex =
+                                    streamChoiceService.resolveSubtitleIndex(
+                                        source = playback.mediaSourceInfo,
+                                        audioStreamIndex = playback.audioIndex,
+                                        item = item.data,
+                                        subtitleIndex = playback.subtitleIndex,
+                                        prefs = preferences,
+                                    ),
+                                enableDirectPlay = canPlayDirectly(),
+                                automatic = true,
+                            )
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (ex: Exception) {
+                            LoadingState.Error(exception = ex)
+                        }
+                    if (error == null) {
+                        showToast(context, context.getString(R.string.avrana_lowered_quality), Toast.LENGTH_SHORT)
+                    } else {
+                        Timber.w(error.exception, "Could not lower the quality: %s", error.message)
+                        ensureActive()
+                        automaticMaxBitrate = null
+                    }
+                }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) qualityPolicy.expectBuffering(monotonicClock())
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
+            trackStalls(playbackState)
             if (playbackState == Player.STATE_READY) {
                 connectionRetries = 0
                 val playback = state.value.currentPlayback
@@ -1558,7 +1712,7 @@ class PlaybackViewModel
             reason: Int,
         ) {
             // Resumed without a key press, for example from a phone
-            if (playWhenReady) playerFactory.sleepExpired = false
+            if (playWhenReady) playerFactory.sleepExpired = false else qualityPolicy.endStall(monotonicClock())
         }
 
         /** The remembered speed of the item being started, until the player is able to change speed */
@@ -1682,6 +1836,7 @@ class PlaybackViewModel
         ) {
             val token = Any()
             transition.set(token)
+            stepDownJob?.cancel()
             val item = state.value.playlist.items[index]
             _state.update { it.copy(nextUp = null, stillWatching = false, playlistIndex = index) }
             playlistJob?.cancel()
@@ -1823,6 +1978,8 @@ class PlaybackViewModel
         fun release() {
             Timber.v("release")
             setSleepTimer(SleepTimer.Off)
+            stepDownJob?.cancel()
+            stallJob?.cancel()
             disconnectPlayer()
             activityListener = null
         }
@@ -2131,6 +2288,9 @@ class PlaybackViewModel
     }
 
 private const val MAX_CONNECTION_RETRIES = 4
+
+private val liveTvKinds =
+    setOf(BaseItemKind.TV_CHANNEL, BaseItemKind.LIVE_TV_CHANNEL, BaseItemKind.TV_PROGRAM, BaseItemKind.LIVE_TV_PROGRAM)
 
 /** Whether playback stopped because the server couldn't be reached, rather than because of the video */
 internal val PlaybackException.isConnectionLost: Boolean

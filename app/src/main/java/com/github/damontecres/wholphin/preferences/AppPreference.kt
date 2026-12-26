@@ -387,6 +387,18 @@ sealed interface AppPreference<Pref, T> {
                 },
             )
 
+        val LowerQualityOnWeakConnection =
+            AppSwitchPreference<AppPreferences>(
+                title = R.string.avrana_lower_quality,
+                defaultValue = false,
+                getter = { it.playbackPreferences.lowerQualityOnWeakConnection },
+                setter = { prefs, value ->
+                    prefs.updatePlaybackPreferences { lowerQualityOnWeakConnection = value }
+                },
+                summaryOn = R.string.enabled,
+                summaryOff = R.string.disabled,
+            )
+
         val MaxResolutionPref =
             AppChoicePreference<AppPreferences, MaxResolution>(
                 title = R.string.max_resolution,
@@ -1362,6 +1374,7 @@ val advancedPreferences =
                         AppPreference.DpadSeekModePref,
                         AppPreference.MaxResolutionPref,
                         AppPreference.MaxBitrate,
+                        AppPreference.LowerQualityOnWeakConnection,
                         AppPreference.RefreshRateSwitching,
                         AppPreference.ResolutionSwitching,
                         AppPreference.TrailerApp,

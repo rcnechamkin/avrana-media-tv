@@ -10,5 +10,7 @@
         <item quantity="one">%d minute left</item>
         <item quantity="other">%d minutes left</item>
     </plurals>
+    <string name="avrana_lower_quality">Lower quality automatically on weak Wi-Fi</string>
+    <string name="avrana_lowered_quality">Lowered quality for a weak connection</string>
     <string name="avrana_playing_at_speed">Playing at %1$s</string>
 </resources>
