@@ -74,6 +74,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Standard row of [ExpandablePlayButton] including Play (or Resume & Restart), Mark played, & More
+ *
+ * @param storySoFarOnClick null if there is nothing to recap, which hides the button
  */
 @Composable
 fun ExpandablePlayButtons(
@@ -92,6 +94,7 @@ fun ExpandablePlayButtons(
     chooseVersionParams: ChooseVersionParams?,
     buttonOnFocusChanged: (FocusState) -> Unit,
     modifier: Modifier = Modifier,
+    storySoFarOnClick: (() -> Unit)? = null,
 ) {
     val resources = LocalResources.current
     val firstFocus = remember { FocusRequester() }
@@ -216,6 +219,18 @@ fun ExpandablePlayButtons(
                 onClick = { moreOnClick.invoke() },
                 modifier = Modifier.onFocusChanged(buttonOnFocusChanged),
             )
+        }
+
+        // Last, so that the other buttons stay where they are when it appears
+        if (storySoFarOnClick != null) {
+            item("story_so_far") {
+                ExpandableFaButton(
+                    title = R.string.avrana_story_so_far,
+                    iconStringRes = R.string.fa_list_ul,
+                    onClick = storySoFarOnClick,
+                    modifier = Modifier.onFocusChanged(buttonOnFocusChanged),
+                )
+            }
         }
     }
     chooseVersion?.let { params ->

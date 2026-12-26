@@ -20,6 +20,8 @@ import com.github.damontecres.wholphin.services.FavoriteWatchManager
 import com.github.damontecres.wholphin.services.MediaManagementService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.PeopleFavorites
+import com.github.damontecres.wholphin.services.RECAP_LIMIT
+import com.github.damontecres.wholphin.services.RecapEntry
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.services.ServerReportService
 import com.github.damontecres.wholphin.services.StreamChoiceService
@@ -27,6 +29,7 @@ import com.github.damontecres.wholphin.services.ThemeSongPlayer
 import com.github.damontecres.wholphin.services.TrailerService
 import com.github.damontecres.wholphin.services.UserPreferencesService
 import com.github.damontecres.wholphin.services.deleteItem
+import com.github.damontecres.wholphin.services.recapBefore
 import com.github.damontecres.wholphin.ui.ItemRowFields
 import com.github.damontecres.wholphin.ui.SlimItemFields
 import com.github.damontecres.wholphin.ui.equalsNotNull
@@ -418,6 +421,8 @@ class SeriesViewModel
             seasonId: UUID,
             seasonNum: Int?,
         ) {
+            // It may have been watched since
+            previousSeason = null
             val currentEpisodes = (state.value.episodes as? EpisodeList.Success)
             if (currentEpisodes == null || currentEpisodes.seasonId != seasonId) {
                 _state.update {
@@ -641,6 +646,73 @@ class SeriesViewModel
             }
         }
 
+        private var recapJob: Job? = null
+
+        /** The episodes of the season before the one with this number */
+        @Volatile
+        private var previousSeason: Pair<Int, List<BaseItem>>? = null
+
+        /**
+         * Avrana: find what the user has watched before the episode, for "Story so far"
+         */
+        fun lookUpRecap(
+            item: BaseItem,
+            listIndex: Int,
+        ) {
+            recapJob?.cancel()
+            val episodes = (state.value.episodes as? EpisodeList.Success)?.episodes ?: return
+            recapJob =
+                viewModelScope.launchIO {
+                    try {
+                        val season = mutableListOf<BaseItem>()
+                        for (index in listIndex downTo 0) {
+                            episodes.getBlocking(index)?.let(season::add)
+                            // Some seasons have hundreds of episodes, so don't load more pages than needed
+                            if (index % episodes.pageSize == 0 &&
+                                recapBefore(season.map(::RecapEntry), item.id).size >= RECAP_LIMIT
+                            ) {
+                                break
+                            }
+                        }
+                        val recap =
+                            recapBefore(season, item.id) {
+                                item.data.parentIndexNumber
+                                    ?.let { getSeasonBefore(it) }
+                                    .orEmpty()
+                            }
+                        _state.update { it.copy(recap = EpisodeRecap(item.id, recap)) }
+                    } catch (ex: CancellationException) {
+                        throw ex
+                    } catch (ex: Exception) {
+                        Timber.w(ex, "Error looking up what was watched before %s", item.id)
+                    }
+                }
+        }
+
+        private suspend fun getSeasonBefore(seasonNumber: Int): List<BaseItem> {
+            previousSeason?.let { (number, episodes) -> if (number == seasonNumber) return episodes }
+            val seasons = state.value.seasons
+            val previous =
+                seasons.indices
+                    .mapNotNull { (seasons as? BlockingList<BaseItem?>)?.getBlocking(it) ?: seasons[it] }
+                    .filter { (it.indexNumber ?: 0) in 1..<seasonNumber }
+                    .maxByOrNull { it.indexNumber!! }
+                    ?: return emptyList()
+            // Before asking the server, so that episodes scrolled past are skipped
+            delay(250)
+            return api.showApi
+                .getEpisodes(
+                    GetEpisodesRequest(
+                        seriesId = seriesId,
+                        seasonId = previous.id,
+                        sortBy = ItemSortBy.INDEX_NUMBER,
+                        fields = listOf(ItemFields.OVERVIEW),
+                    ),
+                ).content.items
+                .map { BaseItem(it) }
+                .also { previousSeason = seasonNumber to it }
+        }
+
         fun clearChosenStreams(
             item: BaseItem,
             chosenStreams: ChosenStreams?,
@@ -736,6 +808,12 @@ sealed interface EpisodeList {
 data class PeopleInItem(
     val itemId: UUID? = null,
     val people: List<Person> = listOf(),
+)
+
+/** What was watched before the episode */
+data class EpisodeRecap(
+    val itemId: UUID? = null,
+    val episodes: List<RecapEntry> = listOf(),
 )
 
 enum class SeriesPageType {
@@ -909,4 +987,5 @@ data class SeriesState(
     val discovered: List<DiscoverItem> = emptyList(),
     val discoverSeries: DiscoverItem? = null,
     val chosenStreams: ChosenStreams? = null,
+    val recap: EpisodeRecap = EpisodeRecap(),
 )

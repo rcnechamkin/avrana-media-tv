@@ -32,6 +32,7 @@ fun FocusedEpisodeFooter(
     onChooseVersion: (MediaSourceInfo) -> Unit,
     modifier: Modifier = Modifier,
     buttonOnFocusChanged: (FocusState) -> Unit = {},
+    storySoFarOnClick: (() -> Unit)? = null,
 ) {
     val dto = ep.data
     val resumePosition = dto.userData?.playbackPositionTicks?.ticks ?: Duration.ZERO
@@ -64,6 +65,7 @@ fun FocusedEpisodeFooter(
                     )
                 },
             modifier = Modifier.fillMaxWidth(),
+            storySoFarOnClick = storySoFarOnClick,
         )
     }
 }

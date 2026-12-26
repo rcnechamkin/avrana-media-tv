@@ -101,6 +101,7 @@ fun SeriesOverviewContent(
     onConfirmDelete: (BaseItem) -> Unit,
     onClickExtra: (Int, ExtrasItem) -> Unit,
     onChooseVersion: (BaseItem, MediaSourceInfo) -> Unit,
+    storySoFarOnClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -334,6 +335,7 @@ fun SeriesOverviewContent(
                         canDelete = canDelete.invoke(ep),
                         onConfirmDelete = { onConfirmDelete.invoke(ep) },
                         onChooseVersion = { onChooseVersion.invoke(ep, it) },
+                        storySoFarOnClick = storySoFarOnClick,
                         modifier =
                             Modifier
                                 .padding(top = 4.dp)

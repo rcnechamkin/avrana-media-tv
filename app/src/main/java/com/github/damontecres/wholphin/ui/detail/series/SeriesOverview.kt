@@ -16,6 +16,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.github.damontecres.wholphin.data.model.BaseItem
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.services.RecapEntry
 import com.github.damontecres.wholphin.ui.RequestOrRestoreFocus
 import com.github.damontecres.wholphin.ui.components.ContextMenu
 import com.github.damontecres.wholphin.ui.components.ContextMenuActions
@@ -93,6 +94,7 @@ fun SeriesOverview(
     }
 
     var overviewDialog by remember { mutableStateOf<ItemDetailsDialogInfo?>(null) }
+    var storySoFar by remember { mutableStateOf<List<RecapEntry>?>(null) }
     var showContextMenu by remember { mutableStateOf<ContextMenu?>(null) }
     var showPlaylistDialog = rememberAddToPlaylistDialog()
 
@@ -146,6 +148,7 @@ fun SeriesOverview(
 
         focusedEpisode?.let {
             viewModel.lookUpChosenTracks(it.id, it)
+            viewModel.lookUpRecap(it, position.episodeRowIndex)
             viewModel.lookupPeopleInEpisode(it)
         }
     }
@@ -302,6 +305,10 @@ fun SeriesOverview(
                 canDelete = { viewModel.canDelete(it, preferences.appPreferences) },
                 onConfirmDelete = viewModel::deleteItem,
                 onChooseVersion = contextActions.onChooseVersion,
+                storySoFarOnClick =
+                    state.recap
+                        .takeIf { it.episodes.isNotEmpty() && it.itemId == episodeList?.getOrNull(position.episodeRowIndex)?.id }
+                        ?.let { recap -> { storySoFar = recap.episodes } },
                 modifier = modifier,
             )
         }
@@ -322,6 +329,12 @@ fun SeriesOverview(
                     ?.policy
                     ?.isAdministrator == true,
             onDismissRequest = { overviewDialog = null },
+        )
+    }
+    storySoFar?.let { recap ->
+        StorySoFarDialog(
+            recap = recap,
+            onDismissRequest = { storySoFar = null },
         )
     }
     showPlaylistDialog.Compose()
