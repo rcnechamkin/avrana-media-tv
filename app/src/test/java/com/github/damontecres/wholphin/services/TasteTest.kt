@@ -67,8 +67,17 @@ class TasteTest {
     fun `The reason is the last watched title with about the same genres, or none`() {
         assertEquals("Watched 0", taste.because(sitcom))
         assertNull(taste.because(drama))
-        assertNull(taste.because(sitcom.copy(isSeries = false)))
+        assertEquals("Watched 0", taste.because(sitcom.copy(isSeries = false)))
+        val film = watched[0].copy(name = "Film", isSeries = false)
+        assertEquals("Watched 1", Taste(listOf(film) + watched.drop(1), listOf(sitcom, drama)).because(sitcom))
         assertNull(taste.because(show("Other", "comedy", "war", "history", "music")))
+    }
+
+    @Test
+    fun `Films and shows have the same genres`() {
+        assertEquals(listOf("sci-fi", "fantasy"), sharedGenres("Sci-Fi & Fantasy"))
+        assertEquals(listOf("sci-fi"), sharedGenres("Science Fiction"))
+        assertEquals(listOf("comedy"), sharedGenres("Comedy"))
     }
 
     @Test

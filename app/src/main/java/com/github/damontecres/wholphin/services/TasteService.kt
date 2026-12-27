@@ -55,7 +55,7 @@ private const val RATING = 0.35
 /** The best match is this many times as likely as something average, and that as the worst: it's still a surprise */
 private const val MAX_LEAN = 4.0
 
-private const val SIMILAR = 0.5
+private const val SIMILAR = 0.6
 
 private val MAX_AGE = 30.minutes
 private val TIMEOUT = 6.seconds
@@ -130,11 +130,11 @@ class Taste(
     fun because(title: TasteTitle): String? {
         if (genreScore(title) <= 0) return null
         return watched
-            .filter { it.name != null && it.isSeries == title.isSeries && (it.genres intersect title.genres).size >= 2 }
+            .filter { it.name != null && (it.genres intersect title.genres).size >= 2 }
             .map { it to (it.genres intersect title.genres).size.toDouble() / (it.genres union title.genres).size }
             .filter { (_, similarity) -> similarity >= SIMILAR }
-            // The first is the one that was watched last
-            .maxByOrNull { (_, similarity) -> similarity }
+            // The first of a kind is the one that was watched last, and the same kind goes first
+            .maxWithOrNull(compareBy({ (_, similarity) -> similarity }, { (other, _) -> other.isSeries == title.isSeries }))
             ?.first
             ?.name
     }
@@ -273,11 +273,20 @@ class TasteService
                 ).content.items
     }
 
+/** TMDB has "Science Fiction" and "Fantasy" for films but "Sci-Fi & Fantasy" for shows, so make them the same */
+internal fun sharedGenres(genre: String): List<String> =
+    genre
+        .lowercase()
+        .replace("science fiction", "sci-fi")
+        .split("&")
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+
 private fun BaseItemDto.toTitle() =
     TasteTitle(
         id = id,
         name = name,
         isSeries = type == BaseItemKind.SERIES,
-        genres = genres.orEmpty().map { it.lowercase() }.toSet(),
+        genres = genres.orEmpty().flatMap { sharedGenres(it) }.toSet(),
         rating = communityRating,
     )
