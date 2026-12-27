@@ -169,7 +169,8 @@ class PickPageTest {
 
     @Test
     fun `retrying keeps the focus on the content`() {
-        show(PickState(pick = DataLoadingState.Success(film), fits = DataLoadingState.Loading))
+        show(PickState(pick = DataLoadingState.Success(film), because = "Other Film", fits = DataLoadingState.Loading))
+        rule.onNodeWithText("Because You Watched Other Film").assertIsDisplayed()
         rule.onNodeWithText("Play").performKeyInput {
             pressKey(Key.DirectionUp)
             pressKey(Key.DirectionRight)

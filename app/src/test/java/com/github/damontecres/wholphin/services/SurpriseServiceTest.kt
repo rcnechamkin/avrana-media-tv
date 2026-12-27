@@ -27,6 +27,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.UserItemDataDto
 import org.jellyfin.sdk.model.api.request.GetItemsRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -39,6 +40,16 @@ import java.util.UUID
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SurpriseServiceTest {
+    private fun watchedData(id: UUID) =
+        UserItemDataDto(
+            playbackPositionTicks = 0,
+            playCount = 1,
+            isFavorite = false,
+            played = true,
+            key = "",
+            itemId = id,
+        )
+
     private val dispatcher = StandardTestDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val server = server()
@@ -57,6 +68,7 @@ class SurpriseServiceTest {
     private val api = mockk<ApiClient> { every { libraryApi } returns this@SurpriseServiceTest.libraryApi }
     private val requests = mutableListOf<GetItemsRequest>()
     private var unwatched = emptyList<BaseItemDto>()
+    private val taste = mockk<TasteService> { coEvery { pick(any(), any()) } returns null }
     private lateinit var service: SurpriseService
 
     @Before
@@ -68,7 +80,7 @@ class SurpriseServiceTest {
                 unwatched.filter { it.id !in request.excludeItemIds.orEmpty() }.shuffled().take(request.limit!!),
             )
         }
-        service = SurpriseService(api, repository, scope)
+        service = SurpriseService(api, repository, taste, scope)
     }
 
     @After
@@ -90,6 +102,27 @@ class SurpriseServiceTest {
             assertEquals(listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES), request.includeItemTypes?.toList())
             assertEquals(listOf(ItemFilter.IS_UNPLAYED), request.filters?.toList())
             assertEquals(listOf(ItemSortBy.RANDOM), request.sortBy?.toList())
+        }
+
+    @Test
+    fun `Something they may like comes first, with the reason, unless it was watched meanwhile`() =
+        runTest(dispatcher) {
+            val watched = movie().let { it.copy(userData = watchedData(it.id)) }
+            val liked = movie()
+            coEvery { taste.pick(any(), any()) } answers {
+                val exclude = secondArg<Set<UUID>>()
+                listOf(watched, liked).firstOrNull { it.id !in exclude }?.let { TastePick(it.id, "Seen") }
+            }
+            coEvery { libraryApi.getItems(match<GetItemsRequest> { it.ids?.isNotEmpty() == true }) } answers {
+                val ids = firstArg<GetItemsRequest>().ids!!
+                successQueryResult(listOf(watched, liked).filter { it.id in ids })
+            }
+            assertEquals(liked.id, pickId())
+            assertEquals("Seen", service.because(liked.id))
+            assertNull(service.because(watched.id))
+            // Nothing else they may like, so anything else
+            unwatched = listOf(movie())
+            assertEquals(unwatched.single().id, pickId(setOf(liked.id, watched.id)))
         }
 
     @Test

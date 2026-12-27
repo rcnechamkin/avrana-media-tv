@@ -24,8 +24,11 @@ private const val RECENT_PICKS = 30
 /** The ids are part of the request's address, which servers and proxies limit to about 8 KB */
 private const val MAX_EXCLUDED_IDS = 100
 
+/** Titles that were watched since what the user likes was looked up are skipped, but not forever */
+private const val TASTE_TRIES = 3
+
 /**
- * Avrana: picks a random film or series that the user hasn't watched
+ * Avrana: picks a film or series that the user hasn't watched. It's random, but leans towards what they watch.
  */
 @Singleton
 class SurpriseService
@@ -33,10 +36,15 @@ class SurpriseService
     constructor(
         private val api: ApiClient,
         private val serverRepository: ServerRepository,
+        private val tasteService: TasteService,
         @DefaultCoroutineScope scope: CoroutineScope,
     ) {
         /** The last picks of the signed-in user, newest last */
         private val recent = mutableMapOf<UUID, List<UUID>>()
+
+        /** The last pick, and why */
+        @Volatile
+        private var lastPick: TastePick? = null
 
         init {
             serverRepository.current
@@ -48,7 +56,7 @@ class SurpriseService
         }
 
         /**
-         * Pick something random that wasn't picked recently. Recent picks are used again once there is nothing else.
+         * Pick something that wasn't picked recently. Recent picks are used again once there is nothing else.
          *
          * @param exclude never pick any of these
          * @return null if there is nothing (else) to pick
@@ -59,7 +67,8 @@ class SurpriseService
         ): BaseItem? {
             val recentPicks = synchronized(recent) { recent[userId].orEmpty() }
             val item =
-                fetch(userId, exclude + recentPicks)
+                fetchLiked(userId, exclude + recentPicks)
+                    ?: fetch(userId, exclude + recentPicks)
                     ?: if (exclude.containsAll(recentPicks)) {
                         null
                     } else {
@@ -68,6 +77,32 @@ class SurpriseService
                     }
             if (item != null) remember(userId, item.id)
             return item
+        }
+
+        /**
+         * The name of something they watched that is much like the last pick, if this is the last pick
+         */
+        fun because(itemId: UUID): String? = lastPick?.takeIf { it.id == itemId }?.because
+
+        private suspend fun fetchLiked(
+            userId: UUID,
+            exclude: Set<UUID>,
+        ): BaseItem? {
+            var skip = exclude
+            repeat(TASTE_TRIES) {
+                val pick = tasteService.pick(userId, skip) ?: return null
+                val item =
+                    api.libraryApi
+                        .getItems(GetItemsRequest(userId = userId, ids = listOf(pick.id), fields = SlimItemFields))
+                        .content.items
+                        .firstOrNull()
+                if (item != null && item.userData?.played != true) {
+                    lastPick = pick
+                    return BaseItem(item)
+                }
+                skip = skip + pick.id
+            }
+            return null
         }
 
         /**

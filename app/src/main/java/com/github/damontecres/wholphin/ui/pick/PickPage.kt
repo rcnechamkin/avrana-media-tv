@@ -21,6 +21,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
@@ -118,6 +119,7 @@ fun PickContent(
                 if (item != null) {
                     SurprisePick(
                         item = item,
+                        because = state.because,
                         onlyOne = state.onlyOne,
                         showLogo = showLogo,
                         requestFocus = focusContent,
@@ -178,6 +180,7 @@ private fun Message(
 @Composable
 private fun SurprisePick(
     item: BaseItem,
+    because: String?,
     onlyOne: Boolean,
     showLogo: Boolean,
     requestFocus: Boolean,
@@ -191,6 +194,14 @@ private fun SurprisePick(
         modifier = Modifier.padding(start = 16.dp, top = 32.dp),
     ) {
         HomePageHeader(item = item, showLogo = showLogo)
+        // Always there, so that the buttons stay in place
+        Text(
+            text = because?.let { stringResource(R.string.avrana_because_you_watched, it) }.orEmpty(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Row(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.focusGroup(),

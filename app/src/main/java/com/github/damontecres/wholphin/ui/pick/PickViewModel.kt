@@ -95,6 +95,7 @@ class PickViewModel
                         _state.update {
                             it.copy(
                                 pick = DataLoadingState.Success(next ?: current),
+                                because = if (next != null) surpriseService.because(next.id) else it.because,
                                 onlyOne = next == null && current != null,
                             )
                         }
@@ -184,12 +185,14 @@ class PickViewModel
 
 /**
  * @param pick the random pick, or null if everything has been watched
+ * @param because something they watched that the pick is much like, if there is
  * @param onlyOne whether there is nothing else to pick
  * @param minutes the chosen time, or null while showing the random pick
  * @param fits what fits in the chosen time
  */
 data class PickState(
     val pick: DataLoadingState<BaseItem?> = DataLoadingState.Pending,
+    val because: String? = null,
     val onlyOne: Boolean = false,
     val minutes: Int? = null,
     val fits: DataLoadingState<List<BaseItem>> = DataLoadingState.Pending,
