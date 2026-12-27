@@ -8,9 +8,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -223,6 +228,12 @@ fun SeerrRequestsPage(
 
         is DataLoadingState.Success<List<RequestGridItem>> -> {
             val focusRequester = remember { FocusRequester() }
+            var position by remember { mutableIntStateOf(0) }
+            var hasFocus by remember { mutableStateOf(false) }
+            // Before the focused card is removed, which takes the focus away
+            val hadFocus = remember(state.data.size) { hasFocus }
+            // The grid can't focus another card once its focused one is gone, so that takes a new grid
+            var generation by remember { mutableIntStateOf(0) }
             LaunchedEffect(Unit) {
                 if (state.data.isNotEmpty()) {
                     focusRequester.tryRequestFocus()
@@ -230,7 +241,18 @@ fun SeerrRequestsPage(
                     focusRequesterOnEmpty?.tryRequestFocus()
                 }
             }
-            Column(modifier = modifier) {
+            LaunchedEffect(state.data.size) {
+                if (state.data.isEmpty()) {
+                    if (hadFocus) focusRequesterOnEmpty?.tryRequestFocus()
+                } else if (position > state.data.lastIndex) {
+                    position = state.data.lastIndex
+                    generation++
+                }
+            }
+            LaunchedEffect(generation) {
+                if (generation > 0 && hadFocus) focusRequester.tryRequestFocus()
+            }
+            Column(modifier = modifier.onFocusChanged { hasFocus = it.hasFocus }) {
 //                Text(
 //                    text = stringResource(R.string.request),
 //                    style = MaterialTheme.typography.displaySmall,
@@ -247,33 +269,39 @@ fun SeerrRequestsPage(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    CardGrid(
-                        pager = state.data,
-                        onClickItem = { index: Int, item: RequestGridItem ->
-                            viewModel.navigationManager.navigateTo(Destination.DiscoveredItem(item.item))
-                        },
-                        onLongClickItem = { index: Int, item: RequestGridItem ->
-                        },
-                        onClickPlay = { _, item ->
-                        },
-                        letterPosition = { c: Char -> 0 },
-                        gridFocusRequester = focusRequester,
-                        showJumpButtons = false,
-                        showLetterButtons = false,
-                        spacing = 16.dp,
-                        cardContent = @Composable { (item, index, onClick, onLongClick, widthPx, mod) ->
-                            DiscoverItemCard(
-                                item = item?.item,
-                                onClick = onClick,
-                                onLongClick = onLongClick,
-                                showOverlay = true,
-                                modifier = mod,
-                            )
-                        },
-                        columns = columns,
-                        positionCallback = positionCallback,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    key(generation) {
+                        CardGrid(
+                            initialPosition = remember { position },
+                            pager = state.data,
+                            onClickItem = { index: Int, item: RequestGridItem ->
+                                viewModel.navigationManager.navigateTo(Destination.DiscoveredItem(item.item))
+                            },
+                            onLongClickItem = { index: Int, item: RequestGridItem ->
+                            },
+                            onClickPlay = { _, item ->
+                            },
+                            letterPosition = { c: Char -> 0 },
+                            gridFocusRequester = focusRequester,
+                            showJumpButtons = false,
+                            showLetterButtons = false,
+                            spacing = 16.dp,
+                            cardContent = @Composable { (item, index, onClick, onLongClick, widthPx, mod) ->
+                                DiscoverItemCard(
+                                    item = item?.item,
+                                    onClick = onClick,
+                                    onLongClick = onLongClick,
+                                    showOverlay = true,
+                                    modifier = mod,
+                                )
+                            },
+                            columns = columns,
+                            positionCallback = { columns, newPosition ->
+                                position = newPosition
+                                positionCallback(columns, newPosition)
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }

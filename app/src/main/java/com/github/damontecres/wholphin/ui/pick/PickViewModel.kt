@@ -95,7 +95,7 @@ class PickViewModel
                         _state.update {
                             it.copy(
                                 pick = DataLoadingState.Success(next ?: current),
-                                because = if (next != null) surpriseService.because(next.id) else it.because,
+                                because = if (next != null) surpriseService.because(userId, next.id) else it.because,
                                 onlyOne = next == null && current != null,
                             )
                         }

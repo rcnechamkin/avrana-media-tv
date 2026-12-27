@@ -5,6 +5,7 @@ import com.github.damontecres.wholphin.services.hilt.DefaultCoroutineScope
 import com.github.damontecres.wholphin.ui.collectLatestIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -148,7 +149,7 @@ class TasteService
     constructor(
         private val api: ApiClient,
         private val serverRepository: ServerRepository,
-        @DefaultCoroutineScope scope: CoroutineScope,
+        @param:DefaultCoroutineScope private val scope: CoroutineScope,
     ) {
         private class Loaded(
             val userId: UUID,
@@ -160,6 +161,7 @@ class TasteService
 
         @Volatile
         private var loaded: Loaded? = null
+        private var loading: Pair<UUID, Deferred<Taste?>>? = null
 
         init {
             serverRepository.current
@@ -175,24 +177,32 @@ class TasteService
             userId: UUID,
             exclude: Set<UUID>,
         ): TastePick? =
-            try {
-                taste(userId)?.pick(exclude)
-            } catch (ex: CancellationException) {
-                throw ex
-            } catch (ex: Exception) {
-                Timber.w(ex, "Error finding out what the user likes")
-                null
-            }
+            taste(userId)?.pick(exclude)
 
         private suspend fun taste(userId: UUID): Taste? {
             loaded?.takeIf { it.userId == userId && it.isFresh }?.let { return it.taste }
-            return withTimeoutOrNull(TIMEOUT) {
-                val taste = load(userId)
-                // The user may have been switched while waiting for the server
-                if (serverRepository.currentUser?.id == userId) loaded = Loaded(userId, taste)
-                taste
-            }
+            // It goes on if this gives up waiting, so that a slow server has the answer for the next pick
+            return withTimeoutOrNull(TIMEOUT) { loadOnce(userId).await() }
         }
+
+        private fun loadOnce(userId: UUID): Deferred<Taste?> =
+            synchronized(this) {
+                loading?.takeIf { (user, job) -> user == userId && job.isActive }?.second
+                    ?: scope
+                        .async {
+                            try {
+                                load(userId).also {
+                                    // The user may have been switched while waiting for the server
+                                    if (serverRepository.currentUser?.id == userId) loaded = Loaded(userId, it)
+                                }
+                            } catch (ex: CancellationException) {
+                                throw ex
+                            } catch (ex: Exception) {
+                                Timber.w(ex, "Error finding out what the user likes")
+                                null
+                            }
+                        }.also { loading = userId to it }
+            }
 
         private suspend fun load(userId: UUID): Taste? =
             coroutineScope {
@@ -216,8 +226,14 @@ class TasteService
                     } else {
                         val byId =
                             api.libraryApi
-                                .getItems(GetItemsRequest(userId = userId, ids = seriesIds, fields = listOf(ItemFields.GENRES)))
-                                .content.items
+                                .getItems(
+                                    GetItemsRequest(
+                                        userId = userId,
+                                        ids = seriesIds,
+                                        fields = listOf(ItemFields.GENRES),
+                                        enableUserData = false,
+                                    ),
+                                ).content.items
                                 .associateBy { it.id }
                         seriesIds.mapNotNull { byId[it] }
                     }
@@ -249,6 +265,8 @@ class TasteService
                         sortOrder = listOf(SortOrder.DESCENDING),
                         fields = if (kinds == listOf(BaseItemKind.EPISODE)) emptyList() else listOf(ItemFields.GENRES),
                         enableImages = false,
+                        // Counting the unwatched episodes of every show is work for the server
+                        enableUserData = false,
                         enableTotalRecordCount = false,
                         limit = limit,
                     ),

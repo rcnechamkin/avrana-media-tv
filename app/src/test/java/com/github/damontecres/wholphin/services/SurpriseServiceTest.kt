@@ -77,7 +77,7 @@ class SurpriseServiceTest {
         coEvery { libraryApi.getItems(capture(requests)) } answers {
             val request = requests.last()
             successQueryResult(
-                unwatched.filter { it.id !in request.excludeItemIds.orEmpty() }.shuffled().take(request.limit!!),
+                unwatched.filter { it.id !in request.excludeItemIds.orEmpty() }.shuffled().take(request.limit ?: 100),
             )
         }
         service = SurpriseService(api, repository, taste, scope)
@@ -118,11 +118,25 @@ class SurpriseServiceTest {
                 successQueryResult(listOf(watched, liked).filter { it.id in ids })
             }
             assertEquals(liked.id, pickId())
-            assertEquals("Seen", service.because(liked.id))
-            assertNull(service.because(watched.id))
+            assertEquals("Seen", service.because(user.id, liked.id))
+            assertNull(service.because(user.id, watched.id))
             // Nothing else they may like, so anything else
             unwatched = listOf(movie())
             assertEquals(unwatched.single().id, pickId(setOf(liked.id, watched.id)))
+        }
+
+    @Test
+    fun `Nobody sees why something was picked for somebody else`() =
+        runTest(dispatcher) {
+            val film = movie()
+            unwatched = listOf(film)
+            coEvery { taste.pick(user.id, any()) } returns TastePick(film.id, "Seen")
+            assertEquals(film.id, pickId())
+            assertEquals("Seen", service.because(user.id, film.id))
+            val other = UUID.randomUUID()
+            assertNull(service.because(other, film.id))
+            assertEquals(film.id, service.pick(other, emptySet())?.id)
+            assertNull(service.because(other, film.id))
         }
 
     @Test

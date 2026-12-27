@@ -53,7 +53,7 @@ class PickViewModelTest {
                     ?.user
             }
         }
-    private val surprise = mockk<SurpriseService> { every { because(any()) } returns null }
+    private val surprise = mockk<SurpriseService> { every { because(any(), any()) } returns null }
     private val fitsIn = mockk<FitsInService>()
     private val navigation = mockk<NavigationManager>(relaxed = true)
 
@@ -128,7 +128,7 @@ class PickViewModelTest {
     @Test
     fun `The reason belongs to the pick`() =
         runTest(dispatcher) {
-            every { surprise.because(items[0].id) } returns "Watched Film"
+            every { surprise.because(user.id, items[0].id) } returns "Watched Film"
             create()
             advanceUntilIdle()
             assertEquals("Watched Film", state.because)

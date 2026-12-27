@@ -42,9 +42,9 @@ class SurpriseService
         /** The last picks of the signed-in user, newest last */
         private val recent = mutableMapOf<UUID, List<UUID>>()
 
-        /** The last pick, and why */
+        /** The user of the last pick, if it was one that they may like, and why */
         @Volatile
-        private var lastPick: TastePick? = null
+        private var lastPick: Pair<UUID, TastePick>? = null
 
         init {
             serverRepository.current
@@ -65,6 +65,7 @@ class SurpriseService
             userId: UUID,
             exclude: Set<UUID>,
         ): BaseItem? {
+            lastPick = null
             val recentPicks = synchronized(recent) { recent[userId].orEmpty() }
             val item =
                 fetchLiked(userId, exclude + recentPicks)
@@ -82,7 +83,10 @@ class SurpriseService
         /**
          * The name of something they watched that is much like the last pick, if this is the last pick
          */
-        fun because(itemId: UUID): String? = lastPick?.takeIf { it.id == itemId }?.because
+        fun because(
+            userId: UUID,
+            itemId: UUID,
+        ): String? = lastPick?.takeIf { (user, pick) -> user == userId && pick.id == itemId }?.second?.because
 
         private suspend fun fetchLiked(
             userId: UUID,
@@ -97,7 +101,7 @@ class SurpriseService
                         .content.items
                         .firstOrNull()
                 if (item != null && item.userData?.played != true) {
-                    lastPick = pick
+                    lastPick = userId to pick
                     return BaseItem(item)
                 }
                 skip = skip + pick.id

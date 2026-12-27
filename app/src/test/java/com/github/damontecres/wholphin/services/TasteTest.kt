@@ -12,6 +12,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.jellyfin.sdk.api.client.ApiClient
@@ -28,6 +29,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
 import kotlin.random.Random
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 class TasteTest {
     private fun show(
@@ -81,11 +84,14 @@ class TasteTest {
         episodes: List<BaseItemDto>,
         unwatched: List<BaseItemDto>,
         requests: MutableList<GetItemsRequest> = mutableListOf(),
+        scope: CoroutineScope = CoroutineScope(Dispatchers.Unconfined),
+        slowness: Duration = Duration.ZERO,
     ): Pair<TasteService, UUID> {
         val server = server()
         val user = user(server.id)
         val libraryApi = mockk<LibraryApi>()
-        coEvery { libraryApi.getItems(capture(requests)) } answers {
+        coEvery { libraryApi.getItems(capture(requests)) } coAnswers {
+            delay(slowness)
             val request = firstArg<GetItemsRequest>()
             successQueryResult(
                 when {
@@ -106,7 +112,7 @@ class TasteTest {
                 every { currentUser } returns user
             }
         val api = mockk<ApiClient> { every { this@mockk.libraryApi } returns libraryApi }
-        return TasteService(api, repository, CoroutineScope(Dispatchers.Unconfined)) to user.id
+        return TasteService(api, repository, scope) to user.id
     }
 
     @Test
@@ -136,5 +142,18 @@ class TasteTest {
             assertNull(service.pick(userId, emptySet()))
             val (other, otherId) = service(List(3) { movie() }, episodes, listOf(movie()))
             assertNotNull(other.pick(otherId, emptySet()))
+        }
+
+    @Test
+    fun `A slow server is asked once, and its answer is used for a later pick`() =
+        runTest {
+            val requests = mutableListOf<GetItemsRequest>()
+            val film = movie()
+            val (service, userId) =
+                service(List(3) { movie() }, emptyList(), listOf(film), requests, backgroundScope, 10.seconds)
+            assertNull(service.pick(userId, emptySet()))
+            assertEquals(film.id, service.pick(userId, emptySet())?.id)
+            assertEquals(3, requests.size)
+            assertTrue(requests.all { it.enableUserData == false })
         }
 }
