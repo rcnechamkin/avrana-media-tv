@@ -93,6 +93,12 @@
                 tools:node="remove" />
         </provider>
 
+        <activity
+            android:name=".services.UpdateStatusActivity"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <service
             android:name=".WholphinDreamService"
             android:exported="true"

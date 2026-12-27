@@ -295,36 +295,29 @@ class UpdateChecker
                                     }
                                 }
 
-                                val intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
-                                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                                intent.data = uri
-                                context.startActivity(intent)
+                                installApk(uri)
                             } else {
                                 Timber.e("Resolver URI is null, trying fallback")
 //                                showToast(context, "Unable to download the apk")
                                 val targetFile = fallbackDownload(it, release.sha256, callback)
-                                val intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
-                                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                                intent.data =
+                                installApk(
                                     FileProvider.getUriForFile(
                                         context,
                                         context.packageName + ".provider",
                                         targetFile,
-                                    )
-                                context.startActivity(intent)
+                                    ),
+                                )
                             }
                         } else {
                             val targetFile = fallbackDownload(it, release.sha256, callback)
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                                val intent = Intent(Intent.ACTION_INSTALL_PACKAGE)
-                                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                                intent.data =
+                                installApk(
                                     FileProvider.getUriForFile(
                                         context,
                                         context.packageName + ".provider",
                                         targetFile,
-                                    )
-                                context.startActivity(intent)
+                                    ),
+                                )
                             } else {
                                 val intent = Intent(Intent.ACTION_VIEW)
                                 intent.setDataAndType(Uri.fromFile(targetFile), APK_MIME_TYPE)
@@ -337,6 +330,12 @@ class UpdateChecker
                         showToast(context, "Error downloading the apk: ${it.code}")
                     }
                 }
+            }
+        }
+
+        private fun installApk(uri: Uri) {
+            if (!UpdateInstaller.install(context, uri)) {
+                UpdateInstaller.installWithoutProfile(context, uri)
             }
         }
 

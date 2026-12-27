@@ -1,0 +1,31 @@
+# Avrana: what Android compiles while installing the app, so it starts fast right away (see UpdateInstaller).
+# Compose and some other libraries bring their own.
+HSPLcom/github/damontecres/wholphin/**->**(**)**
+Lcom/github/damontecres/wholphin/**;
+HSPLandroidx/compose/runtime/**->**(**)**
+HSPLandroidx/compose/ui/**->**(**)**
+HSPLandroidx/compose/foundation/**->**(**)**
+HSPLandroidx/compose/animation/**->**(**)**
+HSPLandroidx/tv/material3/**->**(**)**
+HSPLandroidx/navigation3/**->**(**)**
+HSPLandroidx/navigationevent/**->**(**)**
+HSPLandroidx/lifecycle/**->**(**)**
+HSPLandroidx/savedstate/**->**(**)**
+HSPLandroidx/collection/**->**(**)**
+HSPLandroidx/datastore/**->**(**)**
+HSPLandroidx/room/**->**(**)**
+HSPLandroidx/sqlite/**->**(**)**
+HSPLandroidx/hilt/**->**(**)**
+HSPLcoil3/**->**(**)**
+HSPLcom/google/protobuf/**->**(**)**
+HSPLdagger/**->**(**)**
+HSPLkotlin/**->**(**)**
+HSPLkotlinx/coroutines/**->**(**)**
+HSPLkotlinx/serialization/**->**(**)**
+HSPLokhttp3/**->**(**)**
+HSPLokio/**->**(**)**
+HSPLorg/jellyfin/sdk/**->**(**)**
+Lcoil3/**;
+Lkotlinx/coroutines/**;
+Lokhttp3/**;
+Lokio/**;
