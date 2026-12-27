@@ -152,6 +152,7 @@ class PlayerFactory
                                     } else {
                                         AssRenderType.OVERLAY_OPEN_GL
                                     }
+                                SubtitleFonts.configure(context)
                                 assHandler = AssHandler(renderType)
                                 val assSubtitleParserFactory = AssSubtitleParserFactory(assHandler)
                                 renderersFactory = AssRenderersFactory(assHandler, renderersFactory)
