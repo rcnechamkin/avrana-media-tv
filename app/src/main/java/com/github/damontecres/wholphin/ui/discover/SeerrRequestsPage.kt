@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.discover
 
+import android.content.Context
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,10 +20,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.R
-import com.github.damontecres.wholphin.api.seerr.model.MediaRequest
+import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.CachedDiscoverRow
+import com.github.damontecres.wholphin.services.DiscoverCache
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrServerRepository
 import com.github.damontecres.wholphin.services.SeerrService
@@ -37,98 +40,137 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
+import java.util.UUID
 import javax.inject.Inject
 
 private const val REQUESTS_LIMIT = 40
+
+/** What fits on the screen without scrolling */
+private const val PREFETCH_POSTERS = 18
+
+/** The name of the page in [DiscoverCache] */
+private const val REQUESTS_ROW = "REQUESTS"
 
 @HiltViewModel
 class SeerrRequestsViewModel
     @Inject
     constructor(
+        @param:ApplicationContext private val context: Context,
+        private val serverRepository: ServerRepository,
         private val seerrServerRepository: SeerrServerRepository,
         private val seerrService: SeerrService,
+        private val discoverCache: DiscoverCache,
         val navigationManager: NavigationManager,
         private val backdropService: BackdropService,
     ) : ViewModel() {
         val state = MutableStateFlow(SeerrRequestsState.EMPTY)
+
+        /** Whose requests are shown */
+        private var shownUserId: UUID? = null
 
         init {
             viewModelScope.launchIO {
                 backdropService.clearBackdrop()
             }
             seerrServerRepository.connection
-                .onEach { user ->
-                    state.update { it.copy(requests = DataLoadingState.Loading) }
-                    if (user != null) {
-                        val semaphore = Semaphore(3)
-                        val mediaRequests =
-                            seerrService.api.requestApi
-                                .requestGet(take = REQUESTS_LIMIT)
-                                .results
-                                .orEmpty()
-                        val requests =
-                            mediaRequests.mapNotNull { request ->
-                                if (request.media?.tmdbId != null) {
-                                    viewModelScope.async(WholphinDispatchers.IO) {
-                                        try {
-                                            semaphore.withPermit {
-                                                val type = SeerrItemType.fromString(request.type)
-                                                when (type) {
-                                                    SeerrItemType.MOVIE -> {
-                                                        seerrService.api.moviesApi
-                                                            .movieMovieIdGet(
-                                                                movieId = request.media.tmdbId,
-                                                            ).let { seerrService.createDiscoverItem(it) }
-                                                    }
-
-                                                    SeerrItemType.TV -> {
-                                                        seerrService.api.tvApi
-                                                            .tvTvIdGet(tvId = request.media.tmdbId)
-                                                            .let { seerrService.createDiscoverItem(it) }
-                                                    }
-
-                                                    SeerrItemType.PERSON -> {
-                                                        null
-                                                    }
-
-                                                    SeerrItemType.UNKNOWN -> {
-                                                        null
-                                                    }
-                                                }?.let { RequestGridItem(request, it) }
-                                            }
-                                        } catch (ex: CancellationException) {
-                                            throw ex
-                                        } catch (ex: Exception) {
-                                            // One title that can't be loaded shouldn't hide all the others
-                                            Timber.w(ex, "Error fetching request %s", request.id)
-                                            null
-                                        }
-                                    }
-                                } else {
-                                    Timber.v("No TMDB ID for request %s", request.id)
-                                    null
-                                }
-                            }
-                        val results = requests.awaitAll().filterNotNull()
-
-                        state.update { it.copy(requests = DataLoadingState.Success(results)) }
-                    }
-                }.catch { ex ->
-                    Timber.e(ex, "Error fetching requests")
-                    state.update { it.copy(requests = DataLoadingState.Error(ex)) }
-                }.launchIn(viewModelScope)
+                .onEach { load() }
+                .launchIn(viewModelScope)
         }
+
+        /** Avrana: show the requests as they were last time right away, then replace them with the server's answer */
+        private suspend fun load() {
+            val userId = serverRepository.currentUser?.id
+            if (userId == null || userId != shownUserId || state.value.requests !is DataLoadingState.Success) {
+                state.update { it.copy(requests = DataLoadingState.Loading) }
+            }
+            shownUserId = userId
+            val cached = userId?.let { discoverCache.get(it, REQUESTS_ROW) }?.toRequests().orEmpty()
+            if (cached.isNotEmpty() && state.value.requests !is DataLoadingState.Success) {
+                state.update { it.copy(requests = DataLoadingState.Success(cached)) }
+            }
+            try {
+                val results = fetch(cached.associateBy { it.requestId })
+                state.update { it.copy(requests = DataLoadingState.Success(results)) }
+                if (userId != null) {
+                    discoverCache.put(
+                        userId,
+                        REQUESTS_ROW,
+                        CachedDiscoverRow(items = results.map { it.item }, requestIds = results.map { it.requestId }),
+                    )
+                }
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                Timber.e(ex, "Error fetching requests")
+                if (state.value.requests !is DataLoadingState.Success) {
+                    state.update { it.copy(requests = DataLoadingState.Error(ex)) }
+                }
+            }
+        }
+
+        private suspend fun fetch(cached: Map<Int, RequestGridItem>): List<RequestGridItem> =
+            coroutineScope {
+                val semaphore = Semaphore(3)
+                seerrService.api.requestApi
+                    .requestGet(take = REQUESTS_LIMIT)
+                    .results
+                    .orEmpty()
+                    .mapIndexedNotNull { index, request ->
+                        val tmdbId = request.media?.tmdbId
+                        if (tmdbId == null) {
+                            Timber.v("No TMDB ID for request %s", request.id)
+                            return@mapIndexedNotNull null
+                        }
+                        async(WholphinDispatchers.IO) {
+                            try {
+                                semaphore
+                                    .withPermit { fetchItem(request.type, tmdbId) }
+                                    ?.let { RequestGridItem(request.id, it) }
+                                    // Without waiting for the others, which takes longer than the picture
+                                    ?.also { if (index < PREFETCH_POSTERS) context.prefetchImages(listOf(it.item.posterUrl)) }
+                            } catch (ex: CancellationException) {
+                                throw ex
+                            } catch (ex: Exception) {
+                                // One title that can't be loaded shouldn't hide all the others
+                                Timber.w(ex, "Error fetching request %s", request.id)
+                                cached[request.id]
+                            }
+                        }
+                    }.awaitAll()
+                    .filterNotNull()
+            }
+
+        private suspend fun fetchItem(
+            type: String?,
+            tmdbId: Int,
+        ): DiscoverItem? =
+            when (SeerrItemType.fromString(type)) {
+                SeerrItemType.MOVIE -> {
+                    seerrService.createDiscoverItem(seerrService.api.moviesApi.movieMovieIdGet(movieId = tmdbId))
+                }
+
+                SeerrItemType.TV -> {
+                    seerrService.createDiscoverItem(seerrService.api.tvApi.tvTvIdGet(tvId = tmdbId))
+                }
+
+                SeerrItemType.PERSON,
+                SeerrItemType.UNKNOWN,
+                -> {
+                    null
+                }
+            }
 
         fun updateBackdrop(item: DiscoverItem?) {
             viewModelScope.launchIO {
@@ -148,13 +190,15 @@ data class SeerrRequestsState(
 }
 
 data class RequestGridItem(
-    val request: MediaRequest,
+    val requestId: Int,
     val item: DiscoverItem,
 ) : CardGridItem {
-    override val gridId: String = request.id.toString()
+    override val gridId: String = requestId.toString()
     override val playable: Boolean = false
-    override val sortName: String = request.updatedAt ?: "0000"
+    override val sortName: String = item.sortName
 }
+
+private fun CachedDiscoverRow.toRequests(): List<RequestGridItem> = requestIds.zip(items, ::RequestGridItem)
 
 @Composable
 fun SeerrRequestsPage(

@@ -25,11 +25,16 @@ data class CachedDiscoverGenre(
     val imageUrl: String?,
 )
 
-/** One row of the Discover page. Only one of the lists is used, depending on the row. */
+/**
+ * One row of the Discover page, or the Requests page. Only one of the lists is used, depending on the row.
+ *
+ * @param requestIds for the Requests page, the request that each of the [items] belongs to
+ */
 @Serializable
 data class CachedDiscoverRow(
     val items: List<DiscoverItem> = emptyList(),
     val genres: List<CachedDiscoverGenre> = emptyList(),
+    val requestIds: List<Int> = emptyList(),
 )
 
 /**

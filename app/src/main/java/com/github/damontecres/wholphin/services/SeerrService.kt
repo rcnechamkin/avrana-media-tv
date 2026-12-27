@@ -230,7 +230,7 @@ class SeerrService
                         // Avrana: the original can be several MB; ask for the size TMDB would give
                         maxWidth =
                             when (imageType) {
-                                ImageType.PRIMARY -> 500
+                                ImageType.PRIMARY -> 342
                                 ImageType.BACKDROP -> backdropWidth
                                 else -> null
                             },
@@ -248,7 +248,8 @@ class SeerrService
                     }
                 val prefix =
                     when (imageType) {
-                        ImageType.PRIMARY -> "/t/p/w500"
+                        // Posters are only shown on cards, which are about 240 px wide on a TV
+                        ImageType.PRIMARY -> "/t/p/w342"
                         ImageType.BACKDROP -> "/t/p/w${backdropWidth}_and_h${backdropHeight}_multi_faces"
                         else -> throw IllegalArgumentException("Image type not supported: $imageType")
                     }

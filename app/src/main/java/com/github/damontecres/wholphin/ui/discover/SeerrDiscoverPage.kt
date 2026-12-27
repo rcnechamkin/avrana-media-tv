@@ -29,9 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import coil3.imageLoader
-import coil3.request.CachePolicy
-import coil3.request.ImageRequest
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.filter.DiscoverFilter
@@ -233,7 +230,7 @@ class SeerrDiscoverViewModel
                     val result = getData.invoke()
                     state.update { copyFunc.invoke(it, DataLoadingState.Success(toData(result))) }
                     if (userId != null) discoverCache.put(userId, row, result)
-                    prefetchImages(imageUrls(result))
+                    context.prefetchImages(imageUrls(result).take(PREFETCH_IMAGES))
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
@@ -242,21 +239,6 @@ class SeerrDiscoverViewModel
                         state.update { copyFunc.invoke(it, DataLoadingState.Error(ex)) }
                     }
                 }
-            }
-        }
-
-        /** Avrana: download the first images of a row, so they're there when scrolling down to it */
-        private fun prefetchImages(urls: List<String?>) {
-            urls.filterNotNull().take(PREFETCH_IMAGES).forEach { url ->
-                context.imageLoader.enqueue(
-                    ImageRequest
-                        .Builder(context)
-                        .data(url)
-                        // Only to disk: decode tiny and keep nothing in memory
-                        .size(16)
-                        .memoryCachePolicy(CachePolicy.DISABLED)
-                        .build(),
-                )
             }
         }
 
