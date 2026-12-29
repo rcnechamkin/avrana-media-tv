@@ -1,4 +1,4 @@
-package com.github.damontecres.wholphin.ui.pick
+package com.github.damontecres.wholphin.ui.fits
 
 import android.app.Application
 import android.content.pm.ActivityInfo
@@ -49,7 +49,7 @@ import java.net.UnknownHostException
 @Config(application = HiltTestApplication::class, sdk = [34], qualifiers = "w960dp-h540dp")
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
-class PickPageTest {
+class FitsPageTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
@@ -70,9 +70,8 @@ class PickPageTest {
     @get:Rule(order = 2)
     val rule = createAndroidComposeRule<TestActivity>()
 
-    private var state by mutableStateOf(PickState())
+    private var state by mutableStateOf(FitsState(90))
     private var onPage by mutableStateOf(true)
-    private var anotherOne = 0
     private var retries = 0
     private val destinations = mutableListOf<Destination>()
     private val film = BaseItem(movie(name = "Dune"))
@@ -85,7 +84,7 @@ class PickPageTest {
             override fun requestInputMode(inputMode: InputMode) = inputMode == InputMode.Keyboard
         }
 
-    private fun show(initial: PickState) {
+    private fun show(initial: FitsState) {
         state = initial
         rule.setContent {
             CompositionLocalProvider(
@@ -96,13 +95,11 @@ class PickPageTest {
                     // As the app's navigation does it
                     val pages = rememberSaveableStateHolder()
                     if (onPage) {
-                        pages.SaveableStateProvider("pick") {
-                            PickContent(
+                        pages.SaveableStateProvider("fits") {
+                            FitsContent(
                                 state = state,
                                 showClock = false,
-                                showLogo = false,
                                 onSelectMinutes = { state = state.copy(minutes = it) },
-                                onAnotherOne = { anotherOne++ },
                                 onRetryFits = { retries++ },
                                 navigateTo = { destinations += it },
                             )
@@ -114,31 +111,12 @@ class PickPageTest {
     }
 
     @Test
-    fun `the pick can be played, opened or replaced with the remote`() {
-        show(PickState())
-        state = state.copy(pick = DataLoadingState.Success(film))
-        rule.onNodeWithText("Dune").assertIsDisplayed()
-        rule.onNodeWithText("Play").assertIsFocused().performClickEnter()
-        rule.onNodeWithText("Play").performKeyInput { pressKey(Key.DirectionRight) }
-        rule.onNodeWithText("Details").assertIsFocused().performClickEnter()
-        rule.onNodeWithText("Details").performKeyInput { pressKey(Key.DirectionRight) }
-        rule.onNodeWithText("Another one").assertIsFocused().performClickEnter()
-        rule.runOnIdle {
-            assertEquals(listOf(Destination.Playback(film), Destination.MediaItem(film)), destinations)
-            assertEquals(1, anotherOne)
-            // The button keeps the focus for the next press
-            state = state.copy(pick = DataLoadingState.Success(BaseItem(movie(name = "Heat"))))
-        }
-        rule.onNodeWithText("Heat").assertIsDisplayed()
-        rule.onNodeWithText("Another one").assertIsFocused()
-    }
-
-    @Test
     fun `a choice of time shows its results below, and choosing one opens it`() {
-        show(PickState(pick = DataLoadingState.Success(film), fits = DataLoadingState.Success(listOf(film))))
-        rule.onNodeWithText("Play").performKeyInput { pressKey(Key.DirectionUp) }
-        rule.onNodeWithText("Surprise me").assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
-        rule.onNodeWithText("Fits in 20 min").assertIsFocused().performClickEnter()
+        show(FitsState(90, DataLoadingState.Success(listOf(film))))
+        rule.waitForIdle()
+        rule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNodeWithText("Fits in 90 min").assertIsFocused()
+        rule.onNodeWithText("Fits in 20 min").requestFocus().performClickEnter()
         rule.runOnIdle { assertEquals(20, state.minutes) }
         // The other choices can still be tried
         rule.onNodeWithText("Fits in 20 min").assertIsFocused().performKeyInput {
@@ -159,9 +137,9 @@ class PickPageTest {
 
     @Test
     fun `nothing to show is explained`() {
-        show(PickState(pick = DataLoadingState.Success(null), fits = DataLoadingState.Success(emptyList())))
-        rule.onNodeWithText("Nothing unwatched to pick from").assertIsDisplayed()
-        rule.onNodeWithText("Surprise me").assertIsFocused()
+        show(FitsState(60, DataLoadingState.Success(emptyList())))
+        rule.onNodeWithText("Nothing fits in 60 minutes").assertIsDisplayed()
+        rule.onNodeWithText("Fits in 60 min").assertIsFocused()
         rule.onNodeWithText("Fits in 90 min").requestFocus().performClickEnter()
         rule.onNodeWithText("Nothing fits in 90 minutes").assertIsDisplayed()
         rule.onNodeWithText("Fits in 90 min").assertIsFocused()
@@ -169,14 +147,7 @@ class PickPageTest {
 
     @Test
     fun `retrying keeps the focus on the content`() {
-        show(PickState(pick = DataLoadingState.Success(film), because = "Other Film", fits = DataLoadingState.Loading))
-        rule.onNodeWithText("Because You Watched Other Film").assertIsDisplayed()
-        rule.onNodeWithText("Play").performKeyInput {
-            pressKey(Key.DirectionUp)
-            pressKey(Key.DirectionRight)
-            pressKey(Key.DirectionCenter)
-        }
-        rule.runOnIdle { assertEquals(20, state.minutes) }
+        show(FitsState(90, DataLoadingState.Loading))
         rule.runOnIdle { state = state.copy(fits = DataLoadingState.Error(UnknownHostException())) }
         rule.onNodeWithText("Retry").assertIsFocused().performClickEnter()
         rule.runOnIdle {
@@ -193,7 +164,7 @@ class PickPageTest {
     @Test
     fun `the last card takes the focus if the focused one is gone after coming back`() {
         val films = List(4) { BaseItem(movie(name = "Film $it")) }
-        show(PickState(minutes = 20, fits = DataLoadingState.Success(films)))
+        show(FitsState(20, DataLoadingState.Success(films)))
         rule.waitForIdle()
         rule.onRoot().performKeyInput {
             repeat(3) { pressKey(Key.DirectionRight) }
@@ -216,7 +187,7 @@ class PickPageTest {
     @Test
     fun `a shorter list doesn't take the focus from the choices`() {
         val films = List(4) { BaseItem(movie(name = "Film $it")) }
-        show(PickState(minutes = 20, fits = DataLoadingState.Success(films)))
+        show(FitsState(20, DataLoadingState.Success(films)))
         rule.waitForIdle()
         rule.onRoot().performKeyInput { repeat(3) { pressKey(Key.DirectionRight) } }
         rule.onRoot().performKeyInput { pressKey(Key.DirectionUp) }

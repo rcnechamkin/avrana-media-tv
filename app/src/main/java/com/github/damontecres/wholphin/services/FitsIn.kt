@@ -78,13 +78,18 @@ class FitsInService
         private val userPreferencesService: UserPreferencesService,
     ) {
         /**
-         * Load what the user has started, and the unwatched films that aren't longer than the longest choice
+         * Load the films that the user has started and the unwatched ones that aren't longer than the longest choice, or
+         * the episodes that they have started and the next ones
          */
-        suspend fun load(userId: UUID): FitsInLibrary =
+        suspend fun load(
+            userId: UUID,
+            series: Boolean,
+        ): FitsInLibrary =
             coroutineScope {
                 val resume = async { latestNextUpService.getResume(userId, MAX_STARTED, true) }
                 val nextUp =
                     async {
+                        if (!series) return@async emptyList()
                         val prefs = userPreferencesService.getCurrent().appPreferences.homePagePreferences
                         latestNextUpService.getNextUp(
                             userId = userId,
@@ -94,9 +99,9 @@ class FitsInService
                             maxDays = prefs.maxDaysNextUp,
                         )
                     }
-                val films = async { getFilms(userId) }
+                val films = async { if (series) emptyList() else getFilms(userId) }
                 val all =
-                    resume.await().map { it to CandidateKind.RESUME } +
+                    resume.await().filter { (it.type == BaseItemKind.EPISODE) == series }.map { it to CandidateKind.RESUME } +
                         nextUp.await().map { it to CandidateKind.NEXT_UP } +
                         films.await().map { it to CandidateKind.FILM }
                 FitsInLibrary(

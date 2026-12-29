@@ -43,6 +43,7 @@ import com.github.damontecres.wholphin.services.ImageUrlService
 import com.github.damontecres.wholphin.services.IntentResult
 import com.github.damontecres.wholphin.services.IntentService
 import com.github.damontecres.wholphin.services.LatestNextUpSchedulerService
+import com.github.damontecres.wholphin.services.NavDrawerService
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.NextSeasonOfferService
 import com.github.damontecres.wholphin.services.PlaybackLifecycleObserver
@@ -500,6 +501,7 @@ class MainActivityViewModel
         private val backdropService: BackdropService,
         private val appUpgradeHandler: AppUpgradeHandler,
         private val intentService: IntentService,
+        private val navDrawerService: NavDrawerService,
     ) : ViewModel() {
         private val mutex = Mutex()
 
@@ -550,6 +552,8 @@ class MainActivityViewModel
                     try {
                         Timber.v("Updating userDto")
                         serverRepository.updateUserDto()
+                        // The app often stays open for days, while the TV sleeps
+                        navDrawerService.refresh()
                     } catch (ex: CancellationException) {
                         throw ex
                     } catch (ex: Exception) {

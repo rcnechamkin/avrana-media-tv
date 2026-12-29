@@ -5,6 +5,7 @@ import androidx.annotation.VisibleForTesting
 import com.github.damontecres.wholphin.data.ServerPreferencesDao
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.JellyfinUser
+import com.github.damontecres.wholphin.data.model.NavDrawerPinnedItem
 import com.github.damontecres.wholphin.data.model.NavPinType
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.services.hilt.DefaultCoroutineScope
@@ -50,6 +51,24 @@ import kotlin.time.TimeSource
 /** Long enough for everything that needs the libraries when the app starts */
 private val LIBRARIES_REUSE = 30.seconds
 
+/** Favorites had an entry of its own before My List. Whoever hid it doesn't want My List either. */
+private const val OLD_FAVORITES_ID = "a_favorites"
+
+/**
+ * Puts the items in the order the user chose. One they haven't seen when they chose goes where it is by default: after
+ * the same item as in this list.
+ */
+@VisibleForTesting
+internal fun List<NavDrawerItem>.inOrderOf(pins: Map<String, NavDrawerPinnedItem>): List<NavDrawerItem> {
+    // Items from before the order could be chosen have -1
+    fun orderOf(item: NavDrawerItem) = pins[item.id]?.order?.takeIf { it >= 0 }
+    val ordered = filter { orderOf(it) != null }.sortedBy { orderOf(it) }.toMutableList()
+    forEachIndexed { index, item ->
+        if (orderOf(item) == null) ordered.add(ordered.indexOf(getOrNull(index - 1)) + 1, item)
+    }
+    return ordered
+}
+
 /**
  * Gets the items to show in the nav drawer
  */
@@ -72,6 +91,9 @@ class NavDrawerService
         private val librariesLock = Any()
         private var librariesRequest: LibrariesRequest? = null
 
+        /** Counts the times the server answered with other libraries than the drawer shows */
+        private val librariesChanges = MutableStateFlow(0)
+
         @VisibleForTesting
         internal var timeSource: TimeSource = TimeSource.Monotonic
 
@@ -92,7 +114,8 @@ class NavDrawerService
                 serverRepository.currentUserDtoFlow,
                 seerrServerRepository.active,
                 serverRepository.reconnects,
-            ) { user, userDto, discoverActive, _ ->
+                librariesChanges,
+            ) { user, userDto, discoverActive, _, _ ->
                 Triple(user, userDto, discoverActive)
             }.collectLatestIn(coroutineScope) { (user, userDto, discoverActive) ->
                 Timber.d(
@@ -154,6 +177,35 @@ class NavDrawerService
         }
 
         /**
+         * Ask the server for the libraries, so that one that appeared since shows up in the drawer, such as Playlists
+         * once there is a first playlist
+         */
+        fun refresh() {
+            coroutineScope.launchDefault {
+                val userDto = serverRepository.currentUserDto ?: return@launchDefault
+                try {
+                    getAllUserLibraries(userDto.id, userDto.tvAccess)
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    // The drawer keeps what it has
+                    Timber.w(ex, "Could not refresh the libraries")
+                }
+            }
+        }
+
+        /** Makes the drawer load again if it already shows something else for this user */
+        private fun noticeChanges(
+            userId: UUID,
+            libraries: List<Library>,
+        ) {
+            val shown = state.value.allLibraries
+            if (userId == serverRepository.current.value?.user?.id && shown.isNotEmpty() && shown != libraries) {
+                librariesChanges.update { it + 1 }
+            }
+        }
+
+        /**
          * Get all the libraries the user has access to
          *
          * Callers within a short time share one answer from the server, because the drawer and the home page both need it
@@ -191,7 +243,10 @@ class NavDrawerService
 
             val libraries: Deferred<List<Library>> =
                 coroutineScope.async {
-                    fetchLibraries(key.userId, key.tvAccess).also { answered = timeSource.markNow() }
+                    fetchLibraries(key.userId, key.tvAccess).also {
+                        answered = timeSource.markNow()
+                        noticeChanges(key.userId, it)
+                    }
                 }
 
             /** Still waiting for the server, or answered recently. A failure isn't kept. */
@@ -281,13 +336,10 @@ class NavDrawerService
             allLibraries: List<Library>,
             discoverActive: Boolean,
         ) {
-            val builtins =
-                buildList {
-                    add(NavDrawerItem.Favorites)
-                    if (discoverActive) add(NavDrawerItem.Discover)
-                }
             val libraries =
                 allLibraries
+                    // They are part of My List
+                    .filter { it.collectionType != CollectionType.PLAYLISTS }
                     .map {
                         val destination =
                             if (it.isRecordingFolder) {
@@ -306,35 +358,32 @@ class NavDrawerService
                             type = it.collectionType,
                         )
                     }
-            // Last, so nothing else moves
-            val allItems = builtins + libraries + NavDrawerItem.PickForMe
+            val defaultItems =
+                buildList {
+                    addAll(libraries)
+                    add(NavDrawerItem.MyList)
+                    if (discoverActive) add(NavDrawerItem.Discover)
+                }
 
             val navDrawerPins =
                 withContext(WholphinDispatchers.IO) {
                     serverPreferencesDao.getNavDrawerPinnedItems(user).associateBy { it.itemId }
                 }
 
-            val items = mutableListOf<NavDrawerItem>()
-            val moreItems = mutableListOf<NavDrawerItem>()
-            allItems
-                // Sort by order if non-default, existing items before customize will have -1 value
-                // New items from the server will get Int.MAX_VALUE
-                // Items the user doesn't have access to anymore will be skipped
-                .sortedBy { navDrawerPins[it.id]?.order?.takeIf { it >= 0 } ?: Int.MAX_VALUE }
-                .forEach {
+            // Items the user doesn't have access to anymore are skipped
+            val allItems = defaultItems.inOrderOf(navDrawerPins)
+            val (items, moreItems) =
+                allItems.partition {
+                    val pin = navDrawerPins[it.id] ?: if (it == NavDrawerItem.MyList) navDrawerPins[OLD_FAVORITES_ID] else null
                     // Assume pinned if unknown
-                    val pinned = navDrawerPins[it.id]?.type ?: NavPinType.PINNED
-                    if (pinned == NavPinType.PINNED) {
-                        items.add(it)
-                    } else {
-                        moreItems.add(it)
-                    }
+                    pin?.type != NavPinType.UNPINNED
                 }
 
             _state.update {
                 it.copy(
                     items = items,
                     moreItems = moreItems,
+                    allItems = allItems,
                     allLibraries = allLibraries,
                 )
             }
@@ -344,6 +393,8 @@ class NavDrawerService
 data class NavDrawerItemState(
     val items: List<NavDrawerItem> = emptyList(),
     val moreItems: List<NavDrawerItem> = emptyList(),
+    /** Both of the above, in the order the user chose */
+    val allItems: List<NavDrawerItem> = emptyList(),
     val nowPlayingEnabled: Boolean = false,
     val nowPlayingTitle: String? = null,
     val allLibraries: List<Library> = emptyList(),

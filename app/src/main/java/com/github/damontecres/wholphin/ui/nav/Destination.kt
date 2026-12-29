@@ -152,7 +152,9 @@ sealed class Destination(
     data object Discover : Destination(false)
 
     @Serializable
-    data object PickForMe : Destination(false)
+    data class FitsIn(
+        val series: Boolean,
+    ) : Destination(false)
 
     @Serializable
     data class DiscoveredItem(

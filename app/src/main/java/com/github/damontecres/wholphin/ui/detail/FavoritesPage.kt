@@ -66,7 +66,7 @@ fun FavoritesPage(
                         .focusable(),
             ) {
                 Text(
-                    text = stringResource(R.string.no_favorites_found),
+                    text = stringResource(R.string.avrana_my_list_empty),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier,
                 )

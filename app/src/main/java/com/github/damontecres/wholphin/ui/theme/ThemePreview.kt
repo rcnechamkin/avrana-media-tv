@@ -219,7 +219,7 @@ private fun ThemeExample(theme: AppThemeColors) {
                     ) {
                         navScope.apply {
                             NavItem(
-                                library = NavDrawerItem.Favorites,
+                                library = NavDrawerItem.MyList,
                                 onClick = { },
                                 selected = false,
                                 moreExpanded = false,
@@ -227,7 +227,7 @@ private fun ThemeExample(theme: AppThemeColors) {
                                 modifier = Modifier,
                             )
                             NavItem(
-                                library = NavDrawerItem.Favorites,
+                                library = NavDrawerItem.MyList,
                                 onClick = { },
                                 selected = false,
                                 moreExpanded = false,
@@ -243,7 +243,7 @@ private fun ThemeExample(theme: AppThemeColors) {
                     ) {
                         navScope.apply {
                             NavItem(
-                                library = NavDrawerItem.Favorites,
+                                library = NavDrawerItem.MyList,
                                 onClick = { },
                                 selected = true,
                                 moreExpanded = false,
@@ -251,7 +251,7 @@ private fun ThemeExample(theme: AppThemeColors) {
                                 modifier = Modifier,
                             )
                             NavItem(
-                                library = NavDrawerItem.Favorites,
+                                library = NavDrawerItem.MyList,
                                 onClick = { },
                                 selected = true,
                                 moreExpanded = false,

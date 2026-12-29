@@ -128,6 +128,7 @@ fun TabbedPage(
             key = "$itemId-${tabs.size}",
             creationCallback = { it.create(itemId, tabs.size) },
         ),
+    button: TabRowButton? = null,
     tabContent: @Composable (Int, TabDetails) -> Unit,
 ) {
     val selectedTabIndex by viewModel.state.collectAsState()
@@ -139,6 +140,7 @@ fun TabbedPage(
         isShowClock = isShowClock,
         modifier = modifier,
         showTabs = showTabs,
+        button = button,
         tabContent = tabContent,
     )
 }
@@ -151,6 +153,7 @@ fun TabbedPage(
     isShowClock: Boolean,
     modifier: Modifier = Modifier,
     showTabs: Boolean = true,
+    button: TabRowButton? = null,
     tabContent: @Composable (Int, TabDetails) -> Unit,
 ) {
     val endPadding =
@@ -176,6 +179,7 @@ fun TabbedPage(
                         .padding(top = 16.dp, bottom = 16.dp, end = endPadding),
                 tabs = tabs,
                 onClick = updateSelectedTabIndex,
+                button = button,
             )
         }
         selectedTabIndex.let { tabIndex ->

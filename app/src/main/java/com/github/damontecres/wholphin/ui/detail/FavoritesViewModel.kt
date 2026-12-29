@@ -6,6 +6,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.data.LibraryDisplayInfoDao
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.filter.FilterValueOption
@@ -42,7 +43,6 @@ import com.github.damontecres.wholphin.ui.launchDefault
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.main.settings.Library
 import com.github.damontecres.wholphin.ui.nav.Destination
-import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.ui.util.goToRandom
 import com.github.damontecres.wholphin.util.ApiRequestPager
@@ -76,6 +76,12 @@ import java.util.TreeMap
 import java.util.UUID
 import javax.inject.Inject
 
+/** What the user chose on this page is stored with it */
+private const val PAGE_ID = "a_favorites"
+
+/**
+ * Avrana: this page is My List, so besides the favorites of each type it has all of the user's playlists
+ */
 @HiltViewModel
 class FavoritesViewModel
     @Inject
@@ -113,7 +119,7 @@ class FavoritesViewModel
                         if (rememberTabs) {
                             val rememberedTab =
                                 rememberedTabService
-                                    .getRememberedTab(NavDrawerItem.Favorites.id)
+                                    .getRememberedTab(PAGE_ID)
                                     ?.let {
                                         BaseItemKind.entries[it]
                                     }
@@ -148,7 +154,8 @@ class FavoritesViewModel
             val availableTypes =
                 navDrawerService.state.value.allLibraries
                     .possibleFavoriteTypes(false)
-                    .toSet()
+                    // There may be a first one since the libraries were loaded
+                    .toSet() + BaseItemKind.PLAYLIST
             val favoriteTypeOptions = favoriteOptions.filter { it in availableTypes }
             _state.update {
                 it.copy(
@@ -305,14 +312,24 @@ class FavoritesViewModel
                     val newTabs =
                         it.createMap {
                             if (pager.isNotEmpty()) {
-                                put(type, TabDetails(formatTypeName(type)))
+                                put(type, tabFor(type))
                             } else {
                                 remove(type)
                             }
                         }
-                    it.copy(
-                        tabs = newTabs,
-                    )
+                    if (it.loadingState == FavoritesLoadingState.Success && it.tabKey == type && type !in newTabs) {
+                        // The last one on the tab that is shown was removed
+                        val order = favoriteOptions.indexOf(type)
+                        val next =
+                            newTabs.keys.lastOrNull { key -> favoriteOptions.indexOf(key) < order } ?: newTabs.keys.firstOrNull()
+                        it.copy(
+                            tabs = newTabs,
+                            tabKey = next ?: it.tabKey,
+                            loadingState = if (next != null) it.loadingState else FavoritesLoadingState.NoFavorites,
+                        )
+                    } else {
+                        it.copy(tabs = newTabs)
+                    }
                 }
                 return DataLoadingState.Success(pager)
             } catch (ex: CancellationException) {
@@ -342,7 +359,7 @@ class FavoritesViewModel
                 // And make sure the tab is included
                 val newTabs =
                     it.createMap {
-                        put(type, TabDetails(formatTypeName(type)))
+                        put(type, tabFor(type))
                     }
                 it.copy(tabs = newTabs)
             }
@@ -363,7 +380,7 @@ class FavoritesViewModel
                     sortOrder = listOf(sortAndDirection.direction),
                 ),
                 overwriteIncludeTypes = false,
-            )
+            ).let { if (type == BaseItemKind.PLAYLIST) it.copy(isFavorite = null) else it }
 
         private fun createGetArtistsRequest(
             filter: GetItemsFilter,
@@ -408,6 +425,9 @@ class FavoritesViewModel
                 }
             }.init()
 
+        private fun tabFor(type: BaseItemKind) =
+            TabDetails(if (type == BaseItemKind.PLAYLIST) R.string.avrana_my_list_lists else formatTypeName(type))
+
         fun libraryDisplayItemId(type: BaseItemKind): String {
             // Previous version used hardcoded keys before more types were supported
             // So override those type names so that user's settings are maintained
@@ -421,7 +441,7 @@ class FavoritesViewModel
                     BaseItemKind.PERSON -> "people"
                     else -> type.serialName
                 }
-            return "${NavDrawerItem.Favorites.id}_$typeKey"
+            return "${PAGE_ID}_$typeKey"
         }
 
         private fun collectionStateFor(type: BaseItemKind): CollectionFolderState? = state.value.favorites[type]
@@ -435,7 +455,7 @@ class FavoritesViewModel
                         .appPreferences.interfacePreferences.rememberSelectedTab
                 if (rememberTabs) {
                     rememberedTabService.saveRememberedTab(
-                        NavDrawerItem.Favorites.id,
+                        PAGE_ID,
                         newKey.ordinal,
                     )
                 }
@@ -579,7 +599,7 @@ class FavoritesViewModel
                 favorite: Boolean,
             ) {
                 viewModelScope.launch(ExceptionHandler() + WholphinDispatchers.IO) {
-                    favoriteWatchManager.setWatched(itemId, favorite)
+                    favoriteWatchManager.setFavorite(itemId, favorite)
                     collectionStateFor(type)?.let { collectionState ->
                         // TODO use pager.refreshPagesAfter ??
                         fetchType(
@@ -723,6 +743,7 @@ class FavoritesViewModel
                                     filter =
                                         collectionState.filter.copy(
                                             includeItemTypes = listOf(type),
+                                            favorite = if (type == BaseItemKind.PLAYLIST) null else collectionState.filter.favorite,
                                         ),
                                     sortAndDirection = collectionState.sortAndDirection,
                                     recursive = true,

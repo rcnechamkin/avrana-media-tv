@@ -9,6 +9,7 @@ import com.github.damontecres.wholphin.data.model.NavDrawerPinnedItem
 import com.github.damontecres.wholphin.data.model.NavPinType
 import com.github.damontecres.wholphin.data.model.ServerUserConfig
 import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
+import com.github.damontecres.wholphin.ui.nav.ServerNavDrawerItem
 import com.github.damontecres.wholphin.ui.successResponse
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import com.github.damontecres.wholphin.util.configure
@@ -159,23 +160,129 @@ class NavDrawerServiceTest {
         }
 
     @Test
-    fun `Pick for me comes last, and in the order the user chose`() =
+    fun `Playlists are part of My List, which comes after the libraries and before Discover`() =
         runTest(dispatcher) {
+            serverHas(movies, view("Playlists", CollectionType.PLAYLISTS), view("Shows", CollectionType.TVSHOWS))
+            discoverActive.value = true
             signIn(user)
             advanceUntilIdle()
-            val items = service.state.value.items
-            assertEquals(3, items.size)
-            assertEquals(NavDrawerItem.Favorites, items.first())
-            assertEquals(NavDrawerItem.PickForMe, items.last())
+            assertEquals(listOf("Films", "Shows", "My List", "Discover"), names(service.state.value.items))
+            // Other pages still know about the library
+            assertEquals(3, service.state.value.allLibraries.size)
+        }
 
+    private fun serverHas(vararg views: BaseItemDto) =
+        coEvery { userViewApi.getUserViews(userId = any()) } returns
+            successResponse(mockk { every { items } returns views.toList() })
+
+    private fun shownNames() = service.state.value.allLibraries.map { it.name }
+
+    private fun names(items: List<NavDrawerItem>) =
+        items.map {
+            when (it) {
+                NavDrawerItem.MyList -> "My List"
+                NavDrawerItem.Discover -> "Discover"
+                else -> (it as ServerNavDrawerItem).name
+            }
+        }
+
+    private fun pin(
+        id: String,
+        order: Int,
+        type: NavPinType = NavPinType.PINNED,
+    ) = NavDrawerPinnedItem(user.rowId, id, type, order)
+
+    @Test
+    fun `The order somebody chose before there was My List is kept`() =
+        runTest(dispatcher) {
+            val shows = view("Shows", CollectionType.TVSHOWS)
+            serverHas(movies, shows)
             every { preferencesDao.getNavDrawerPinnedItems(user) } returns
                 listOf(
-                    NavDrawerPinnedItem(user.rowId, NavDrawerItem.PickForMe.id, NavPinType.PINNED, 0),
-                    NavDrawerPinnedItem(user.rowId, NavDrawerItem.Favorites.id, NavPinType.UNPINNED, 1),
+                    pin("a_favorites", 0),
+                    pin(ServerNavDrawerItem.getId(shows.id), 1),
+                    pin(ServerNavDrawerItem.getId(movies.id), 2),
+                    pin(NavDrawerItem.Discover.id, 3),
+                    pin("a_pick", 4),
                 )
+            service.updateNavDrawer(user, ServerUserConfig(user.id), true)
+            // After Shows, which it follows by default
+            assertEquals(listOf("Shows", "My List", "Films", "Discover"), names(service.state.value.items))
+
+            every { preferencesDao.getNavDrawerPinnedItems(user) } returns
+                listOf(pin(NavDrawerItem.MyList.id, 0), pin(NavDrawerItem.Discover.id, 1, NavPinType.UNPINNED))
+            service.updateNavDrawer(user, ServerUserConfig(user.id), true)
+            assertEquals(NavDrawerItem.MyList, service.state.value.items.last())
+            assertEquals(listOf(NavDrawerItem.Discover), service.state.value.moreItems)
+        }
+
+    @Test
+    fun `Whoever hid Favorites doesn't get My List instead`() =
+        runTest(dispatcher) {
+            every { preferencesDao.getNavDrawerPinnedItems(user) } returns
+                listOf(pin("a_favorites", 1, NavPinType.UNPINNED))
             service.updateNavDrawer(user, ServerUserConfig(user.id), false)
-            assertEquals(NavDrawerItem.PickForMe, service.state.value.items.first())
-            assertEquals(listOf(NavDrawerItem.Favorites), service.state.value.moreItems)
+            assertEquals(listOf(NavDrawerItem.MyList), service.state.value.moreItems)
+        }
+
+    @Test
+    fun `A library that appears while the app is open shows up`() =
+        runTest(dispatcher) {
+            every { repository.currentUserDto } answers { currentUserDto.value }
+            signIn(user)
+            advanceUntilIdle()
+            assertEquals(listOf("Films"), shownNames())
+            val playlists = view("Playlists", CollectionType.PLAYLISTS)
+            serverHas(movies, playlists)
+
+            // When the app comes back
+            advanceTimeBy(30_001)
+            service.refresh()
+            advanceUntilIdle()
+            assertEquals(listOf("Films", "Playlists"), shownNames())
+            assertEquals(2, service.state.value.items.size)
+            // The drawer used the same answer
+            verifyRequests(2)
+            coVerify(exactly = 1) { savedState.saveLibraries(user.id, match { it.size == 2 }) }
+
+            // And when another page asks, such as Home
+            serverHas(movies)
+            advanceTimeBy(30_001)
+            service.getAllUserLibraries(user.id, false)
+            advanceUntilIdle()
+            assertEquals(listOf("Films"), shownNames())
+            verifyRequests(3)
+        }
+
+    @Test
+    fun `The drawer isn't loaded again when nothing changed, or for somebody else`() =
+        runTest(dispatcher) {
+            every { repository.currentUserDto } answers { currentUserDto.value }
+            signIn(user)
+            advanceUntilIdle()
+            advanceTimeBy(30_001)
+            service.refresh()
+            advanceUntilIdle()
+            verifyRequests(2)
+            coVerify(exactly = 1) { savedState.saveLibraries(any(), any()) }
+
+            serverHas(movies, view("Playlists", CollectionType.PLAYLISTS))
+            service.getAllUserLibraries(UUID.randomUUID(), false)
+            advanceUntilIdle()
+            assertEquals(listOf("Films"), shownNames())
+        }
+
+    @Test
+    fun `A refresh that fails leaves the drawer as it is`() =
+        runTest(dispatcher) {
+            every { repository.currentUserDto } answers { currentUserDto.value }
+            signIn(user)
+            advanceUntilIdle()
+            coEvery { userViewApi.getUserViews(userId = any()) } throws TimeoutException("down")
+            advanceTimeBy(30_001)
+            service.refresh()
+            advanceUntilIdle()
+            assertEquals(listOf("Films"), shownNames())
         }
 
     @Test

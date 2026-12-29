@@ -41,9 +41,9 @@ import com.github.damontecres.wholphin.ui.detail.series.SeriesDetails
 import com.github.damontecres.wholphin.ui.detail.series.SeriesOverview
 import com.github.damontecres.wholphin.ui.discover.DiscoverPage
 import com.github.damontecres.wholphin.ui.discover.DiscoverRequestGrid
+import com.github.damontecres.wholphin.ui.fits.FitsPage
 import com.github.damontecres.wholphin.ui.main.HomePage
 import com.github.damontecres.wholphin.ui.main.settings.HomeSettingsPage
-import com.github.damontecres.wholphin.ui.pick.PickPage
 import com.github.damontecres.wholphin.ui.playback.PlayExternalPage
 import com.github.damontecres.wholphin.ui.playback.PlaybackPage
 import com.github.damontecres.wholphin.ui.preferences.PreferencesPage
@@ -392,9 +392,10 @@ fun DestinationContent(
             )
         }
 
-        Destination.PickForMe -> {
-            PickPage(
+        is Destination.FitsIn -> {
+            FitsPage(
                 preferences = preferences,
+                series = destination.series,
                 modifier = modifier,
             )
         }

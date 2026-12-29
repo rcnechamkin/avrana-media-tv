@@ -44,6 +44,7 @@ import org.jellyfin.sdk.api.operations.ArtistApi
 import org.jellyfin.sdk.api.operations.LibraryApi
 import org.jellyfin.sdk.api.operations.PersonApi
 import org.jellyfin.sdk.model.UUID
+import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.CollectionType
 import org.jellyfin.sdk.model.api.ItemSortBy
@@ -334,6 +335,55 @@ class TestFavoritesViewModel {
                 }
             }
             coVerify(exactly = 1) { libraryApi.getItems(any<GetItemsRequest>()) }
+        }
+
+    @Test
+    fun `All playlists are on the page, but only the favorites of other types`() =
+        runTest {
+            val requests = mutableListOf<GetItemsRequest>()
+            coEvery { libraryApi.getItems(capture(requests)) } returns successQueryResult(listOf(movie()))
+            val viewModel = createViewModel()
+            // Even if there was no library of playlists yet
+            assertTrue(BaseItemKind.PLAYLIST in viewModel.state.value.favoriteTypeOptions)
+            listOf(BaseItemKind.MOVIE, BaseItemKind.PLAYLIST).forEach {
+                viewModel.fetchType(it, SortAndDirection.DEFAULT, GetItemsFilter(favorite = true), ViewOptions())
+            }
+            assertEquals(listOf(true, null), requests.map { it.isFavorite })
+        }
+
+    @Test
+    fun `Removing the last one of a tab shows another tab, or that there is nothing`() =
+        runTest {
+            val viewModel = createViewModel()
+
+            suspend fun fetch(
+                type: BaseItemKind,
+                items: List<BaseItemDto>,
+            ) {
+                coEvery { libraryApi.getItems(any<GetItemsRequest>()) } returns successQueryResult(items)
+                viewModel.fetchType(type, SortAndDirection.DEFAULT, GetItemsFilter(favorite = true), ViewOptions())
+            }
+            fetch(BaseItemKind.MOVIE, listOf(movie()))
+            fetch(BaseItemKind.PLAYLIST, listOf(movie()))
+            viewModel.initialFetchAndWait(BaseItemKind.MOVIE, mapOf(BaseItemKind.MOVIE to successJob(items)))
+            assertEquals(BaseItemKind.MOVIE, viewModel.state.value.tabKey)
+
+            fetch(BaseItemKind.MOVIE, emptyList())
+            assertEquals(BaseItemKind.PLAYLIST, viewModel.state.value.tabKey)
+            assertEquals(FavoritesLoadingState.Success, viewModel.state.value.loadingState)
+
+            fetch(BaseItemKind.PLAYLIST, emptyList())
+            assertEquals(FavoritesLoadingState.NoFavorites, viewModel.state.value.loadingState)
+        }
+
+    @Test
+    fun `Removing a favorite doesn't change whether it was watched`() =
+        runTest {
+            val item = UUID.randomUUID()
+            coEvery { favoriteWatchManager.setFavorite(any(), any()) } returns mockk()
+            createViewModel().createTypedProvider(BaseItemKind.MOVIE).setFavorite(0, item, false)
+            coVerify(timeout = 5_000) { favoriteWatchManager.setFavorite(item, false) }
+            coVerify(exactly = 0) { favoriteWatchManager.setWatched(any(), any()) }
         }
 
     @Test

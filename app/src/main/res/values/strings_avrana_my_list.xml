@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="avrana_my_list">My List</string>
+    <string name="avrana_my_list_lists">Lists</string>
+    <string name="avrana_my_list_empty">Nothing here yet. What you save and the lists you make show up here.</string>
+</resources>

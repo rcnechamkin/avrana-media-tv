@@ -1,9 +1,5 @@
-package com.github.damontecres.wholphin.ui.pick
+package com.github.damontecres.wholphin.ui.fits
 
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -18,10 +14,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.MaterialTheme
@@ -35,36 +29,32 @@ import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.components.TabDetails
 import com.github.damontecres.wholphin.ui.components.TabbedPage
-import com.github.damontecres.wholphin.ui.components.TextButton
 import com.github.damontecres.wholphin.ui.detail.CardGrid
-import com.github.damontecres.wholphin.ui.main.HomePageHeader
 import com.github.damontecres.wholphin.ui.nav.Destination
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.ui.util.ResArgStringProvider
 import com.github.damontecres.wholphin.util.DataLoadingState
-import com.github.damontecres.wholphin.util.successValue
 
 /**
- * Avrana: suggests something random, or what can be watched in the time there is
+ * Avrana: what can be watched in the time there is
  */
 @Composable
-fun PickPage(
+fun FitsPage(
     preferences: UserPreferences,
+    series: Boolean,
     modifier: Modifier = Modifier,
-    viewModel: PickViewModel = hiltViewModel(),
+    viewModel: FitsViewModel =
+        hiltViewModel<FitsViewModel, FitsViewModel.Factory>(
+            key = "fits-$series",
+            creationCallback = { it.create(series) },
+        ),
 ) {
     val state by viewModel.state.collectAsState()
-    val pick = state.pick.successValue
     LaunchedEffect(Unit) { viewModel.onShown() }
-    LaunchedEffect(state.minutes, pick?.id) {
-        viewModel.updateBackdrop(pick.takeIf { state.minutes == null })
-    }
-    PickContent(
+    FitsContent(
         state = state,
         showClock = preferences.appPreferences.interfacePreferences.showClock,
-        showLogo = preferences.appPreferences.interfacePreferences.showLogos,
         onSelectMinutes = viewModel::selectMinutes,
-        onAnotherOne = viewModel::anotherOne,
         onRetryFits = viewModel::loadFits,
         navigateTo = viewModel::navigateTo,
         modifier = modifier,
@@ -72,22 +62,19 @@ fun PickPage(
 }
 
 @Composable
-fun PickContent(
-    state: PickState,
+fun FitsContent(
+    state: FitsState,
     showClock: Boolean,
-    showLogo: Boolean,
-    onSelectMinutes: (Int?) -> Unit,
-    onAnotherOne: () -> Unit,
+    onSelectMinutes: (Int) -> Unit,
     onRetryFits: () -> Unit,
     navigateTo: (Destination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val tabs =
         remember {
-            listOf(TabDetails(R.string.avrana_pick_surprise)) +
-                FITS_IN_MINUTES.map {
-                    TabDetails(ResArgStringProvider(R.string.avrana_pick_fits, arrayOf(it.toString())))
-                }
+            FITS_IN_MINUTES.map {
+                TabDetails(ResArgStringProvider(R.string.avrana_fits_in, arrayOf(it.toString())))
+            }
         }
     // Opening the page or coming back to it focuses its content, but someone trying the choices stays there
     var focusContent by rememberSaveable { mutableStateOf(true) }
@@ -96,49 +83,28 @@ fun PickContent(
         navigateTo(destination)
     }
     // The button disappears, so what replaces it takes the focus
-    val focusAnd = { onRetry: () -> Unit ->
-        {
-            focusContent = true
-            onRetry()
-        }
+    val retry = {
+        focusContent = true
+        onRetryFits()
     }
 
     TabbedPage(
-        selectedTabIndex = state.minutes?.let { FITS_IN_MINUTES.indexOf(it) + 1 } ?: 0,
+        selectedTabIndex = FITS_IN_MINUTES.indexOf(state.minutes),
         tabs = tabs,
         updateSelectedTabIndex = { index ->
             focusContent = false
-            onSelectMinutes(FITS_IN_MINUTES.getOrNull(index - 1))
+            onSelectMinutes(FITS_IN_MINUTES[index])
         },
         isShowClock = showClock,
         modifier = modifier,
     ) { _, tab ->
-        val minutes = state.minutes
-        if (minutes == null) {
-            LoadedContent(state.pick, focusContent, focusAnd(onAnotherOne)) { item ->
-                if (item != null) {
-                    SurprisePick(
-                        item = item,
-                        because = state.because,
-                        onlyOne = state.onlyOne,
-                        showLogo = showLogo,
-                        requestFocus = focusContent,
-                        onAnotherOne = onAnotherOne,
-                        navigateTo = leaveTo,
-                    )
-                } else {
-                    Message(stringResource(R.string.avrana_pick_none), tab.tabFocusRequester)
+        LoadedContent(state.fits, focusContent, retry) { items ->
+            if (items.isNotEmpty()) {
+                key(state.minutes) {
+                    FittingItems(items, focusContent, leaveTo)
                 }
-            }
-        } else {
-            LoadedContent(state.fits, focusContent, focusAnd(onRetryFits)) { items ->
-                if (items.isNotEmpty()) {
-                    key(minutes) {
-                        FittingItems(items, focusContent, leaveTo)
-                    }
-                } else {
-                    Message(stringResource(R.string.avrana_pick_none_fit, minutes.toString()), tab.tabFocusRequester)
-                }
+            } else {
+                Message(stringResource(R.string.avrana_fits_none, state.minutes.toString()), tab.tabFocusRequester)
             }
         }
     }
@@ -175,59 +141,6 @@ private fun Message(
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.padding(16.dp),
     )
-}
-
-@Composable
-private fun SurprisePick(
-    item: BaseItem,
-    because: String?,
-    onlyOne: Boolean,
-    showLogo: Boolean,
-    requestFocus: Boolean,
-    onAnotherOne: () -> Unit,
-    navigateTo: (Destination) -> Unit,
-) {
-    val playFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (requestFocus) playFocusRequester.tryRequestFocus() }
-    Column(
-        verticalArrangement = Arrangement.spacedBy(24.dp),
-        modifier = Modifier.padding(start = 16.dp, top = 32.dp),
-    ) {
-        HomePageHeader(item = item, showLogo = showLogo)
-        // Always there, so that the buttons stay in place
-        Text(
-            text = because?.let { stringResource(R.string.avrana_because_you_watched, it) }.orEmpty(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            modifier = Modifier.focusGroup(),
-        ) {
-            TextButton(
-                stringRes = if (item.resumeMs > 0) R.string.resume else R.string.play,
-                onClick = { navigateTo(Destination.Playback(item)) },
-                modifier = Modifier.focusRequester(playFocusRequester),
-            )
-            TextButton(
-                stringRes = R.string.avrana_pick_details,
-                onClick = { navigateTo(item.destination()) },
-            )
-            TextButton(
-                stringRes = R.string.avrana_pick_another,
-                onClick = onAnotherOne,
-            )
-        }
-        if (onlyOne) {
-            Text(
-                text = stringResource(R.string.avrana_pick_only_one),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-    }
 }
 
 @Composable

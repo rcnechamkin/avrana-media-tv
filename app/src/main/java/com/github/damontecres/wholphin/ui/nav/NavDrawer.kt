@@ -121,7 +121,7 @@ class NavDrawerViewModel
             item: NavDrawerItem,
         ) {
             when (item) {
-                NavDrawerItem.Favorites -> {
+                NavDrawerItem.MyList -> {
                     setIndex(index)
                     navigationManager.navigateToFromDrawer(
                         Destination.Favorites,
@@ -136,13 +136,6 @@ class NavDrawerViewModel
                     setIndex(index)
                     navigationManager.navigateToFromDrawer(
                         Destination.Discover,
-                    )
-                }
-
-                NavDrawerItem.PickForMe -> {
-                    setIndex(index)
-                    navigationManager.navigateToFromDrawer(
-                        Destination.PickForMe,
                     )
                 }
 
@@ -175,9 +168,8 @@ class NavDrawerViewModel
                     }.map {
                         when (it) {
                             is ServerNavDrawerItem -> it.destination
-                            is NavDrawerItem.Favorites -> Destination.Favorites
+                            is NavDrawerItem.MyList -> Destination.Favorites
                             is NavDrawerItem.Discover -> Destination.Discover
-                            is NavDrawerItem.PickForMe -> Destination.PickForMe
                             else -> null
                         }
                     }
@@ -232,11 +224,12 @@ sealed interface NavDrawerItem {
 
     fun name(context: Context): String
 
-    object Favorites : NavDrawerItem {
+    /** Avrana: favorites and playlists together, which are what is saved and the lists on the website */
+    object MyList : NavDrawerItem {
         override val id: String
-            get() = "a_favorites"
+            get() = "a_my_list"
 
-        override fun name(context: Context): String = context.getString(R.string.favorites)
+        override fun name(context: Context): String = context.getString(R.string.avrana_my_list)
     }
 
     object More : NavDrawerItem {
@@ -251,13 +244,6 @@ sealed interface NavDrawerItem {
             get() = "a_discover"
 
         override fun name(context: Context): String = context.getString(R.string.discover)
-    }
-
-    object PickForMe : NavDrawerItem {
-        override val id: String
-            get() = "a_pick"
-
-        override fun name(context: Context): String = context.getString(R.string.avrana_pick)
     }
 }
 
@@ -302,7 +288,6 @@ fun NavDrawer(
             key = "${server.id}_${user.id}", // Keyed to the server & user to ensure its reset when switching either
         ),
 ) {
-    LaunchedEffect(Unit) { viewModel.updateSelectedIndex() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -315,6 +300,8 @@ fun NavDrawer(
         focusRequester.requestFocus()
     }
     val serviceState by viewModel.serviceState.collectAsState()
+    // Positions change when a library appears or goes away
+    LaunchedEffect(serviceState.items, serviceState.moreItems) { viewModel.updateSelectedIndex() }
     val state by viewModel.state.collectAsState()
     val moreExpanded = state.moreExpanded
     // A negative index is a built-in page, >=0 is a library
@@ -679,8 +666,8 @@ fun NavigationDrawerScope.NavItem(
     val icon =
         remember(library) {
             when (library) {
-                NavDrawerItem.Favorites -> {
-                    R.string.fa_heart
+                NavDrawerItem.MyList -> {
+                    R.string.fa_bookmark
                 }
 
                 NavDrawerItem.More -> {
@@ -689,10 +676,6 @@ fun NavigationDrawerScope.NavItem(
 
                 NavDrawerItem.Discover -> {
                     R.string.fa_compass
-                }
-
-                NavDrawerItem.PickForMe -> {
-                    R.string.fa_dice
                 }
 
                 is ServerNavDrawerItem -> {

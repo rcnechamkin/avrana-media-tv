@@ -141,20 +141,24 @@ class FitsInTest {
             films = listOf(short, film(40.minutes + 1.seconds), resumed)
             started(resume = listOf(resumed, film(null, 5.minutes)), nextUp = listOf(next))
 
-            val library = service.load(userId)
-            assertEquals(listOf(films[1].id, short.id, resumed.id, next.id), library.fitsIn(60).ids())
-            assertEquals(listOf(short.id, resumed.id, next.id), library.fitsIn(40).ids())
+            val library = service.load(userId, false)
+            assertEquals(listOf(films[1].id, short.id, resumed.id), library.fitsIn(60).ids())
+            assertEquals(listOf(short.id, resumed.id), library.fitsIn(40).ids())
             assertTrue(library.fitsIn(20).isEmpty())
             // One request for all of the choices
             assertEquals(1, requests.size)
-            coVerify { nextUpService.getNextUp(userId, any(), any(), false, 7, any(), any()) }
+
+            // Neither the films nor a request for them
+            assertEquals(listOf(next.id), service.load(userId, true).fitsIn(60).ids())
+            assertEquals(1, requests.size)
+            coVerify(exactly = 1) { nextUpService.getNextUp(userId, any(), any(), false, 7, any(), any()) }
         }
 
     @Test
     fun `Films near 90 minutes are found behind hundreds of short ones`() =
         runTest {
             films = List(450) { film(5.minutes) } + film(89.minutes) + List(400) { film(95.minutes) }
-            val library = service.load(userId)
+            val library = service.load(userId, false)
             assertEquals(films[450].id, library.fitsIn(90).first().id)
             assertEquals(451, library.fitsIn(90).size)
             // The third page ends with a film that is too long, so there is no fourth
@@ -172,7 +176,7 @@ class FitsInTest {
     fun `Paging stops at the end of the list`() =
         runTest {
             films = List(400) { film(5.minutes) }
-            assertEquals(400, service.load(userId).fitsIn(20).size)
+            assertEquals(400, service.load(userId, false).fitsIn(20).size)
             assertEquals(3, requests.size)
         }
 
@@ -180,7 +184,7 @@ class FitsInTest {
     fun `Paging stops after 2000 films, even if their runtime is unknown`() =
         runTest {
             films = List(2_500) { film(null) }
-            assertTrue(service.load(userId).fitsIn(90).isEmpty())
+            assertTrue(service.load(userId, false).fitsIn(90).isEmpty())
             assertEquals(10, requests.size)
         }
 }

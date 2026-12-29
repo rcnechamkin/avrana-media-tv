@@ -19,6 +19,7 @@ import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import com.github.damontecres.wholphin.ui.components.GenreCardGrid
 import com.github.damontecres.wholphin.ui.components.RecommendedMovie
 import com.github.damontecres.wholphin.ui.components.TabDetails
+import com.github.damontecres.wholphin.ui.components.TabRowButton
 import com.github.damontecres.wholphin.ui.components.TabbedPage
 import com.github.damontecres.wholphin.ui.components.ViewOptionsPoster
 import com.github.damontecres.wholphin.ui.data.MovieSortOptions
@@ -52,6 +53,10 @@ fun CollectionFolderMovie(
         tabs = tabs,
         modifier = modifier,
         showTabs = showHeader,
+        button =
+            TabRowButton(R.string.avrana_fits, R.string.fa_clock) {
+                preferencesViewModel.navigationManager.navigateTo(Destination.FitsIn(series = false))
+            },
     ) { tabIndex, tabDetails ->
         when (tabIndex) {
             // Recommended

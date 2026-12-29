@@ -57,14 +57,12 @@ import com.github.damontecres.wholphin.ui.main.settings.MoveDirection
 import com.github.damontecres.wholphin.ui.nav.NavDrawerItem
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
 import com.github.damontecres.wholphin.util.ExceptionHandler
-import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class NavDrawerPin(
@@ -316,27 +314,16 @@ class NavDrawerPreferencesViewModel
                 if (user == null || seerr == null) {
                     return@launchDefault
                 }
-                val navDrawerPins =
-                    withContext(WholphinDispatchers.IO) {
-                        serverPreferencesDao
-                            .getNavDrawerPinnedItems(user)
-                            .associateBy { it.itemId }
-                    }
-                val allItems = state.let { it.items + it.moreItems }
                 val pins =
-                    allItems
-                        .sortedBy {
-                            navDrawerPins[it.id]?.order?.takeIf { it >= 0 } ?: Int.MAX_VALUE
-                        }.mapNotNull {
+                    state.allItems
+                        .mapNotNull {
                             if (!seerr && it is NavDrawerItem.Discover) {
                                 null
                             } else {
-                                // Assume pinned if unknown
-                                val pinned = navDrawerPins[it.id]?.type ?: NavPinType.PINNED
                                 NavDrawerPin(
                                     it.id,
                                     it.name(context),
-                                    pinned == NavPinType.PINNED,
+                                    it in state.items,
                                     it,
                                 )
                             }
