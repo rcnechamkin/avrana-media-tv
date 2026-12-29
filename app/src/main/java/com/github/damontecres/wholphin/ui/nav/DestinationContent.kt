@@ -41,7 +41,6 @@ import com.github.damontecres.wholphin.ui.detail.series.SeriesDetails
 import com.github.damontecres.wholphin.ui.detail.series.SeriesOverview
 import com.github.damontecres.wholphin.ui.discover.DiscoverPage
 import com.github.damontecres.wholphin.ui.discover.DiscoverRequestGrid
-import com.github.damontecres.wholphin.ui.fits.FitsPage
 import com.github.damontecres.wholphin.ui.main.HomePage
 import com.github.damontecres.wholphin.ui.main.settings.HomeSettingsPage
 import com.github.damontecres.wholphin.ui.playback.PlayExternalPage
@@ -388,14 +387,6 @@ fun DestinationContent(
             LaunchedEffect(Unit) { onClearBackdrop.invoke() }
             DiscoverPage(
                 preferences = preferences,
-                modifier = modifier,
-            )
-        }
-
-        is Destination.FitsIn -> {
-            FitsPage(
-                preferences = preferences,
-                series = destination.series,
                 modifier = modifier,
             )
         }

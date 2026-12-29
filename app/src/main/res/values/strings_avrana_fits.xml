@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Avrana Media "Fits my time" page (not translated). -->
-<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
-    <string name="avrana_fits">Fits my time</string>
-    <string name="avrana_fits_in">Fits in %1$s min</string>
-    <string name="avrana_fits_none">Nothing fits in %1$s minutes</string>
-</resources>

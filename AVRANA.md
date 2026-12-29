@@ -45,8 +45,8 @@ All branding is a product flavor with its own source set, so upstream files are 
   saved on the device (`ImageProviderRules.kt`).
 - The automatic update check starts 5 seconds after the app does and asks GitHub at most every 6 hours (`shouldFetch`);
   the 12 hours between prompts are separate.
-- "Pick for me" in the nav drawer (`ui/pick/`, last unless the user reorders the drawer): a random unwatched film or series
-  (`SurpriseService.kt`) or what fits in 20 to 90 minutes (`FitsIn.kt`, which filters by runtime because the server can't).
+- My List in the nav drawer (`FavoritesPage.kt`) replaces Favorites and also shows every playlist, so playlist libraries are not
+  in the drawer. The drawer reloads when the libraries change (`NavDrawerService.kt`).
   Nothing is loaded until the page is opened, and picks are only kept in memory for the signed-in user.
 - "Story so far" after the buttons of the focused episode on a season page (`Recap.kt`): the overviews of the last five earlier
   episodes the user has watched. It is hidden if there are none, and the previous season is only loaded if needed.

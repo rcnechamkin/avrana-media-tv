@@ -24,7 +24,6 @@ import com.github.damontecres.wholphin.ui.components.GenreCardGrid
 import com.github.damontecres.wholphin.ui.components.RecommendedTvShow
 import com.github.damontecres.wholphin.ui.components.StudioCardGrid
 import com.github.damontecres.wholphin.ui.components.TabDetails
-import com.github.damontecres.wholphin.ui.components.TabRowButton
 import com.github.damontecres.wholphin.ui.components.TabbedPage
 import com.github.damontecres.wholphin.ui.components.ViewOptionsPoster
 import com.github.damontecres.wholphin.ui.data.SeriesSortOptions
@@ -71,10 +70,6 @@ fun CollectionFolderTv(
         tabs = tabs,
         modifier = modifier,
         showTabs = showHeader,
-        button =
-            TabRowButton(R.string.avrana_fits, R.string.fa_clock) {
-                viewModel.navigationManager.navigateTo(Destination.FitsIn(series = true))
-            },
     ) { tabIndex, tabDetails ->
         when (tabIndex) {
             // Recommended

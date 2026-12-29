@@ -1,6 +1,5 @@
 package com.github.damontecres.wholphin.ui.components
 
-import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -10,7 +9,6 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -37,14 +35,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.preferences.AppThemeColors
-import com.github.damontecres.wholphin.ui.FontAwesome
 import com.github.damontecres.wholphin.ui.PreviewTvSpec
 import com.github.damontecres.wholphin.ui.theme.LocalTheme
 import com.github.damontecres.wholphin.ui.theme.WholphinTheme
@@ -53,23 +49,12 @@ import com.github.damontecres.wholphin.ui.util.StringStringProvider
 import timber.log.Timber
 import java.util.SortedMap
 
-/**
- * Something that a row of tabs offers after its tabs, but that opens another page
- */
-data class TabRowButton(
-    @param:StringRes val title: Int,
-    /** A character of FontAwesome */
-    @param:StringRes val icon: Int,
-    val onClick: () -> Unit,
-)
-
 @Composable
 fun TabRow(
     selectedTabIndex: Int,
     tabs: List<TabDetails>,
     onClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    button: TabRowButton? = null,
 ) {
     val state = rememberLazyListState()
     LaunchedEffect(selectedTabIndex) {
@@ -125,18 +110,6 @@ fun TabRow(
                 onClick = onTabClick,
                 modifier = Modifier.focusRequester(tab.tabFocusRequester),
             )
-        }
-        if (button != null) {
-            item {
-                Tab(
-                    title = stringResource(button.title),
-                    icon = stringResource(button.icon),
-                    selected = false,
-                    rowActive = rowHasFocus,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = button.onClick,
-                )
-            }
         }
     }
 }
@@ -222,7 +195,6 @@ fun Tab(
     onClick: () -> Unit,
     interactionSource: MutableInteractionSource,
     modifier: Modifier = Modifier,
-    icon: String? = null,
 ) {
     var tabWidth by remember { mutableStateOf(0.dp) }
     val density = LocalDensity.current
@@ -250,14 +222,12 @@ fun Tab(
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Text(
+                text = title,
+                fontSize = 16.sp,
+                color = contentColor,
                 modifier = Modifier.padding(horizontal = 16.dp),
-            ) {
-                if (icon != null) Text(text = icon, fontSize = 14.sp, fontFamily = FontAwesome, color = contentColor)
-                Text(text = title, fontSize = 16.sp, color = contentColor)
-            }
+            )
             TabIndicator(
                 selected = selected,
                 rowActive = rowActive,
